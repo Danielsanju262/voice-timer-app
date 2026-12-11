@@ -1,0 +1,1095 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Focus Keep: Voice Interval &amp; Task Timer</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css?v=58" />
+</head>
+<body>
+  <!-- Top Bar (True 3-Column Grid: Brand | Centered Clock & TZ | Setup History or Focus Controls) -->
+  <header class="topbar" id="topbar">
+    <div class="topbar-left">
+      <div class="brand-icon" aria-hidden="true">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+          <rect x="3" y="3" width="18" height="18" rx="5" fill="#FABC05"/>
+          <path d="M12 7.5V12L15 14" stroke="#202124" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </div>
+      <div>
+        <h1 class="brand-title">Focus Keep</h1>
+        <p class="brand-subtitle" id="headerSubtitle">Step 1 of 2: Set your timer</p>
+      </div>
+    </div>
+
+    <div class="topbar-center">
+      <div class="tz-pill" title="Select time zone for live clock and end time">
+        <span class="tz-icon" aria-hidden="true">🕒</span>
+        <span id="liveClock" class="live-clock">--:--:-- --</span>
+        <select id="timezoneSelect" class="tz-select" aria-label="Time zone"></select>
+      </div>
+    </div>
+
+    <div class="topbar-right">
+      <!-- Shown only during Step 1 & Step 2 -->
+      <button id="openHistoryBtn" class="btn btn-secondary btn-sm" type="button" title="View session history and reflections">
+        History
+      </button>
+
+      <!-- Shown only during Active Focus Timer -->
+      <div id="timerVoiceControls" class="voice-controls-group hidden">
+        <button id="voiceModeBtn" class="voice-toggle-btn active" type="button" aria-pressed="true" title="Toggle spoken voice announcements">
+          <span class="voice-dot"></span>
+          <span id="voiceModeLabel">Voice: ON</span>
+        </button>
+        <button id="micModeBtn" class="voice-toggle-btn active" type="button" aria-pressed="true" title="Toggle microphone listening for Hey Jerry">
+          <span class="voice-dot"></span>
+          <span id="micModeLabel">Mic: ON</span>
+        </button>
+        <button id="focusMusicBtn" class="voice-toggle-btn" type="button" aria-pressed="false" title="Subtle background focus music (Hz)">
+          <span class="voice-dot"></span>
+          <span id="focusMusicLabel">Music: OFF</span>
+        </button>
+        <button id="pipTimerBtn" class="icon-btn" type="button" title="Pop out always-on-top mini-timer" aria-label="Pop out always-on-top mini-timer">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect>
+            <rect x="12" y="9" width="8" height="6" rx="1" fill="currentColor" fill-opacity="0.2"></rect>
+            <line x1="8" y1="21" x2="16" y2="21"></line>
+            <line x1="12" y1="17" x2="12" y2="21"></line>
+          </svg>
+        </button>
+        <button id="glanceModeBtn" class="icon-btn" type="button" title="Toggle Glance Mode (low-glare second-monitor view)" aria-label="Toggle Glance Mode" aria-pressed="false">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+        <button id="liveTasksBtn" class="icon-btn" type="button" title="View and manage tasks" aria-label="View and manage tasks">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="9" y1="6" x2="20" y2="6"></line>
+            <line x1="9" y1="12" x2="20" y2="12"></line>
+            <line x1="9" y1="18" x2="20" y2="18"></line>
+            <polyline points="4 6 5 7 7 5"></polyline>
+            <polyline points="4 12 5 13 7 11"></polyline>
+            <polyline points="4 18 5 19 7 17"></polyline>
+          </svg>
+        </button>
+        <button id="intervalsSettingsBtn" class="icon-btn" type="button" title="Adjust interval, add time, or snooze" aria-label="Adjust interval, add time, or snooze">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="4" y1="21" x2="4" y2="14"></line>
+            <line x1="4" y1="10" x2="4" y2="3"></line>
+            <line x1="12" y1="21" x2="12" y2="12"></line>
+            <line x1="12" y1="8" x2="12" y2="3"></line>
+            <line x1="20" y1="21" x2="20" y2="16"></line>
+            <line x1="20" y1="12" x2="20" y2="3"></line>
+            <line x1="1" y1="14" x2="7" y2="14"></line>
+            <line x1="9" y1="8" x2="15" y2="8"></line>
+            <line x1="17" y1="16" x2="23" y2="16"></line>
+          </svg>
+        </button>
+        <button id="voiceSettingsBtn" class="icon-btn" type="button" title="Voice settings" aria-label="Voice settings">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Popover 1: Live Tasks Manager (During Running Timer) -->
+  <div id="liveTasksPopover" class="popover popover-wide hidden" role="dialog" aria-label="Manage Tasks">
+    <div class="popover-header">
+      <div>
+        <h3>Tasks in Order</h3>
+        <p class="popover-sub" id="liveTasksSummary">0 remaining</p>
+      </div>
+      <button id="closeLiveTasksPopover" class="close-x" type="button" aria-label="Close">&times;</button>
+    </div>
+    <div class="popover-body">
+      <form id="liveAddTaskForm" class="add-task-form add-task-form-col" autocomplete="off">
+        <div class="add-task-row">
+          <input id="liveNewTaskInput" type="text" class="add-task-input" placeholder="Add a new task..." aria-label="Add a new task" />
+          <button type="submit" class="btn btn-primary btn-sm">Add</button>
+        </div>
+        <div class="task-time-opt-row">
+          <label class="task-time-opt" title="Estimated minutes">
+            <svg class="mono-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2"/><path d="M9 2h6"/></svg>
+            <input id="liveNewTaskEst" type="number" min="1" max="600" placeholder="min" class="task-opt-num" aria-label="Estimated minutes (optional)" />
+          </label>
+          <button id="liveNewTaskDueBtn" type="button" class="task-time-opt clock-picker-trigger" title="Finish by deadline" aria-label="Clock deadline (optional)">
+            <svg class="mono-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
+            <span id="liveNewTaskDueDisplay" class="clock-picker-value is-placeholder"></span>
+          </button>
+          <input id="liveNewTaskDue" type="hidden" />
+          <button id="liveNewTaskNoteBtn" type="button" class="task-time-opt task-note-toggle-btn icon-only-pill" title="Add task note" aria-label="Add task note" aria-expanded="false" aria-controls="liveNewTaskNoteWrap">
+            <svg class="mono-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+          </button>
+        </div>
+        <div id="liveNewTaskNoteWrap" class="task-note-composer hidden">
+          <textarea id="liveNewTaskNoteInput" class="task-note-textarea" rows="3" placeholder="Write what you plan to do in this task..." aria-label="Task description or note (optional)"></textarea>
+        </div>
+      </form>
+      <div id="liveParallelSection" class="live-parallel-section hidden">
+        <div class="live-parallel-header">Parallel Running</div>
+        <ul id="liveParallelList" class="task-list live-parallel-list"></ul>
+      </div>
+      <ul id="liveTaskList" class="task-list live-task-list"></ul>
+      <div id="liveEmptyTasksState" class="empty-state hidden">
+        <p>No tasks in this session.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Popover 2: Live Controls (Interval, Add Time, Snooze Announcements) -->
+  <div id="intervalsPopover" class="popover hidden" role="dialog" aria-label="Timer Controls">
+    <div class="popover-header">
+      <h3>Timer Controls</h3>
+      <button id="closeIntervalsPopover" class="close-x" type="button" aria-label="Close">&times;</button>
+    </div>
+    <div class="popover-body popover-sections">
+      <!-- Section A: Time Announcement Interval -->
+      <div class="popover-section">
+        <label class="field-label" for="liveTimeIntHours">Time Update Every</label>
+        <div class="popover-inline-row">
+          <div class="hms-group flex-1">
+            <label class="hms-seg">
+              <input id="liveTimeIntHours" type="number" inputmode="numeric" min="0" max="99" value="00" class="hms-input" aria-label="Live time update hours" />
+              <span class="hms-suffix">h</span>
+            </label>
+            <label class="hms-seg">
+              <input id="liveTimeIntMinutes" type="number" inputmode="numeric" min="0" max="59" value="00" class="hms-input" aria-label="Live time update minutes" />
+              <span class="hms-suffix">m</span>
+            </label>
+            <label class="hms-seg">
+              <input id="liveTimeIntSeconds" type="number" inputmode="numeric" min="0" max="59" value="00" class="hms-input" aria-label="Live time update seconds" />
+              <span class="hms-suffix">s</span>
+            </label>
+          </div>
+          <button id="saveLiveIntervalsBtn" class="btn btn-primary btn-sm" type="button">Apply</button>
+        </div>
+      </div>
+
+      <!-- Section B: Adjust Timer (By Duration or By End Clock Time) -->
+      <div class="popover-section">
+        <div class="popover-label-row" style="margin-bottom: 8px;">
+          <label class="field-label" style="margin: 0;" for="addTimeHours">Adjust Timer</label>
+          <div class="adjust-mode-tabs" role="tablist" aria-label="Adjust timer mode">
+            <button id="adjustModeDurationBtn" type="button" class="adjust-mode-tab active" role="tab" aria-selected="true">Duration</button>
+            <button id="adjustModeClockBtn" type="button" class="adjust-mode-tab" role="tab" aria-selected="false">End Time</button>
+          </div>
+        </div>
+        <div id="adjustDurationPanel" class="popover-inline-row">
+          <div class="hms-group flex-1">
+            <label class="hms-seg">
+              <input id="addTimeHours" type="number" inputmode="numeric" min="0" max="99" value="00" class="hms-input" aria-label="Adjust hours" />
+              <span class="hms-suffix">h</span>
+            </label>
+            <label class="hms-seg">
+              <input id="addTimeMinutes" type="number" inputmode="numeric" min="0" max="59" value="05" class="hms-input" aria-label="Adjust minutes" />
+              <span class="hms-suffix">m</span>
+            </label>
+            <label class="hms-seg">
+              <input id="addTimeSeconds" type="number" inputmode="numeric" min="0" max="59" value="00" class="hms-input" aria-label="Adjust seconds" />
+              <span class="hms-suffix">s</span>
+            </label>
+          </div>
+          <button id="applyReduceTimeBtn" class="btn btn-secondary btn-sm" type="button" title="Reduce timer by this duration">− Reduce</button>
+          <button id="applyAddTimeBtn" class="btn btn-secondary btn-sm" type="button" title="Add this duration to timer">+ Add</button>
+        </div>
+        <div id="adjustClockPanel" class="popover-inline-row hidden">
+          <input id="adjustEndClockInput" type="hidden" value="" />
+          <button id="adjustEndClockBtn" type="button" class="adjust-clock-input flex-1" style="display:flex;align-items:center;justify-content:space-between;cursor:pointer;" aria-label="Pick new timer end time">
+            <span id="adjustEndClockDisplay">Pick time</span>
+            <svg class="mono-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
+          </button>
+          <button id="applyAdjustClockBtn" class="btn btn-primary btn-sm" type="button">Set End Time</button>
+        </div>
+      </div>
+
+      <!-- Section C: Snooze / Unsnooze Upcoming Announcements -->
+      <div class="popover-section">
+        <div class="popover-label-row">
+          <label class="field-label" for="snoozeCountInput">Snooze Next Announcements</label>
+          <span id="remainingAnnouncementsHint" class="popover-hint">0 left</span>
+        </div>
+        <div class="popover-inline-row">
+          <input id="snoozeCountInput" type="number" min="1" max="50" value="1" class="input-field snooze-input" aria-label="Number of announcements to snooze" />
+          <button id="applySnoozeBtn" class="btn btn-secondary btn-sm" type="button">Snooze</button>
+          <button id="unsnoozeAllBtn" class="btn btn-ghost btn-sm hidden" type="button">Unsnooze All</button>
+        </div>
+        <div id="snoozeStatusText" class="snooze-status hidden"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Popover 3: Natural Voice Settings (Single Human Female Voice: Jerry) -->
+  <div id="voiceSettingsPopover" class="popover hidden" role="dialog" aria-label="Voice Settings">
+    <div class="popover-header">
+      <h3>Jerry Voice Settings</h3>
+      <button id="closeVoiceSettings" class="close-x" type="button" aria-label="Close">&times;</button>
+    </div>
+    <div class="popover-body">
+      <label class="field-label" for="userNameInput">Your Name (Jerry greets you with this)</label>
+      <input
+        id="userNameInput"
+        type="text"
+        class="input-field"
+        value="Danny"
+        placeholder="e.g. Danny"
+        style="margin-bottom: 12px;"
+      />
+
+      <label class="field-label" for="voiceSelect">Voice (Locked to Ava)</label>
+      <select id="voiceSelect" class="input-field" style="margin-bottom: 12px;" disabled>
+        <option value="en-US-AvaMultilingualNeural" selected>Ava (Warm US Female)</option>
+      </select>
+
+      <label class="field-label" for="voiceRate">
+        Speaking Speed: <span id="voiceRateValue">1.00x</span>
+      </label>
+      <input id="voiceRate" type="range" min="-20" max="20" step="5" value="0" class="range-input" />
+
+      <label class="field-label" for="voicePitch" style="margin-top: 10px;">
+        Voice Pitch: <span id="voicePitchValue">0 Hz</span>
+      </label>
+      <input id="voicePitch" type="range" min="-10" max="10" step="2" value="0" class="range-input" />
+
+      <label class="field-label" for="micSensitivity" style="margin-top: 10px;">
+        Mic Noise Gate (Sensitivity): <span id="micSensitivityValue">5</span>
+      </label>
+      <input id="micSensitivity" type="range" min="1" max="10" step="1" value="5" class="range-input" />
+
+      <div class="popover-label-row" style="margin-top: 10px;">
+        <label class="field-label" for="micDeviceSelect" style="margin: 0;">Microphone (Any-Screen OS Listener)</label>
+        <span id="osVoiceStatusBadge" class="engine-badge local-mode">Checking...</span>
+      </div>
+      <select id="micDeviceSelect" class="input-field" style="margin-top: 6px; margin-bottom: 6px;">
+        <option value="-1">Windows Default Microphone</option>
+      </select>
+      <div id="osVoiceDebugLine" class="ai-key-hint" style="margin-top: 2px; margin-bottom: 6px;">
+        Any-screen wake: waiting for focus session...
+      </div>
+
+      <label class="option-toggle-row" for="chimesEnabled" style="margin-top: 10px; padding: 8px 10px;">
+        <input id="chimesEnabled" type="checkbox" checked class="option-checkbox" />
+        <span>
+          <strong>Soft earcons &amp; chimes</strong>
+          <small>Gentle cues before speaking and when listening</small>
+        </span>
+      </label>
+
+      <div style="margin-top: 12px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-subtle);">
+        <div class="popover-label-row" style="margin-bottom: 8px;">
+          <div class="field-label" style="margin: 0;">Include in Interval Announcements</div>
+        </div>
+        <div class="popover-label-row" style="margin-bottom: 10px;">
+          <span style="font-size: 12px; color: var(--text-secondary);">Announce relative to</span>
+          <div class="adjust-mode-tabs" role="tablist" aria-label="Announcement target">
+            <button id="annTargetTotalBtn" type="button" class="adjust-mode-tab active" role="tab" aria-selected="true">Total Timer</button>
+            <button id="annTargetDeadlineBtn" type="button" class="adjust-mode-tab" role="tab" aria-selected="false">Next Deadline</button>
+          </div>
+        </div>
+        <div id="announceItemsGroup" style="display: flex; flex-direction: column; gap: 6px; font-size: 12.5px;">
+          <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+            <input id="annIncRemaining" type="checkbox" checked class="option-checkbox" />
+            <span>Time remaining</span>
+          </label>
+          <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+            <input id="annIncElapsed" type="checkbox" class="option-checkbox" />
+            <span>Time passed (elapsed)</span>
+          </label>
+          <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+            <input id="annIncCurrentTask" type="checkbox" checked class="option-checkbox" />
+            <span>Current task</span>
+          </label>
+          <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+            <input id="annIncTaskCount" type="checkbox" class="option-checkbox" />
+            <span>Tasks left count</span>
+          </label>
+          <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+            <input id="annIncDeadline" type="checkbox" class="option-checkbox" />
+            <span>Next deadline &amp; buffer</span>
+          </label>
+        </div>
+      </div>
+
+      <div style="margin-top: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-subtle); display: flex; align-items: center; justify-content: space-between; gap: 10px;">
+        <label class="field-label" for="pauseAnnounceIntervalMin" style="margin: 0; font-size: 12.5px;">
+          Timed Pause Update Every
+        </label>
+        <div style="display: flex; align-items: center; gap: 6px;">
+          <input id="pauseAnnounceIntervalMin" type="number" min="0" max="60" value="1" class="input-field" style="width: 58px; padding: 4px 8px; text-align: center;" aria-label="Timed pause announcement interval in minutes (0 to disable)" />
+          <span style="font-size: 12px; color: var(--text-secondary);">min</span>
+        </div>
+      </div>
+
+      <label class="option-toggle-row" for="whisperSttToggle" style="margin-top: 6px; padding: 8px 10px;">
+        <input id="whisperSttToggle" type="checkbox" class="option-checkbox" />
+        <span>
+          <strong>Local Whisper STT (Free Offline)</strong>
+          <small id="whisperSttStatus">Checking local Whisper...</small>
+        </span>
+      </label>
+
+      <div class="popover-actions">
+        <button id="testVoiceBtn" class="btn btn-secondary btn-sm" type="button">Test Voice</button>
+        <span id="ttsEngineBadge" class="engine-badge">Neural TTS</span>
+      </div>
+
+      <div class="ai-key-section">
+        <div class="popover-label-row">
+          <label class="field-label" for="geminiApiKeyInput">Jerry AI Brain (Gemini Key)</label>
+          <span id="aiBrainBadge" class="engine-badge local-mode">Local Mode</span>
+        </div>
+        <div class="popover-inline-row" style="margin-top: 6px;">
+          <input
+            id="geminiApiKeyInput"
+            type="password"
+            class="input-field ai-key-input"
+            placeholder="Paste Gemini API key (optional)"
+            autocomplete="off"
+          />
+          <button id="saveAiKeyBtn" class="btn btn-primary btn-sm" type="button">Save</button>
+        </div>
+        <p class="ai-key-hint">
+          Saved locally in your browser. Get a free key at
+          <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">aistudio.google.com/apikey</a>.
+        </p>
+
+        <!-- Live Credit Usage & Next Reset Display -->
+        <div id="aiQuotaBox" class="ai-quota-box hidden">
+          <div class="quota-row">
+            <span>Gemini (Flash Lite)</span>
+            <strong id="geminiQuotaText">0 / 1000 today</strong>
+          </div>
+          <div class="quota-row">
+            <span>Mistral (Auto-Fallback)</span>
+            <strong id="mistralQuotaText">0 / 500 today</strong>
+          </div>
+          <div class="quota-reset" id="quotaResetText">Next reset: --</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Popover 4: Subtle Focus Music (Hz Soundscapes) -->
+  <div id="focusMusicPopover" class="popover popover-music hidden" role="dialog" aria-label="Focus Music Settings">
+    <div class="popover-header">
+      <div>
+        <h3>Focus Music (Hz)</h3>
+        <p class="popover-sub">Melodic ambient music embedded with your focus Hz</p>
+      </div>
+      <button id="closeFocusMusicPopover" class="close-x" type="button" aria-label="Close">&times;</button>
+    </div>
+    <div class="popover-body">
+      <label class="option-toggle-row music-master-toggle" for="focusMusicToggle">
+        <input id="focusMusicToggle" type="checkbox" class="option-checkbox" />
+        <span>
+          <strong id="focusMusicToggleTitle">Focus Music is OFF</strong>
+          <small>Off by default — turn on for subtle background focus audio</small>
+        </span>
+      </label>
+
+      <div class="music-presets-label">Choose your focus frequency</div>
+      <div class="music-preset-list" id="musicPresetList" role="radiogroup" aria-label="Focus frequency presets">
+        <button type="button" class="music-preset-card" data-preset="calm_flow" aria-pressed="false">
+          <div class="music-preset-top">
+            <span class="music-preset-name">🌿 Calm Flow</span>
+            <span class="music-hz-badge">10 Hz · Alpha</span>
+          </div>
+          <p class="music-preset-desc">
+            Relaxed &amp; steady. Quiets a racing mind — great for reading, brainstorming, or easing into work without stress.
+          </p>
+        </button>
+
+        <button type="button" class="music-preset-card active" data-preset="deep_focus" aria-pressed="true">
+          <div class="music-preset-top">
+            <span class="music-preset-name">🎯 Deep Focus</span>
+            <span class="music-hz-badge">14 Hz · Low Beta</span>
+          </div>
+          <p class="music-preset-desc">
+            Alert &amp; locked in. Keeps you steadily engaged without feeling jittery — best all-rounder for coding, writing, and long tasks.
+          </p>
+        </button>
+
+        <button type="button" class="music-preset-card" data-preset="peak_gamma" aria-pressed="false">
+          <div class="music-preset-top">
+            <span class="music-preset-name">⚡ Peak Gamma</span>
+            <span class="music-hz-badge">40 Hz · Gamma</span>
+          </div>
+          <p class="music-preset-desc">
+            Sharp &amp; intense. Boosts mental clarity for tough problem-solving, math, debugging, or high-energy sprints.
+          </p>
+        </button>
+      </div>
+
+      <div class="music-volume-block">
+        <div class="popover-label-row">
+          <label class="field-label" for="focusMusicVolume">Background Volume</label>
+          <span id="focusMusicVolumeValue" class="popover-hint">35%</span>
+        </div>
+        <input id="focusMusicVolume" type="range" min="5" max="100" step="5" value="35" class="range-input" aria-label="Focus music volume" />
+      </div>
+
+      <p class="music-footnote">
+        🎧 Best with headphones for full stereo Hz effect. Automatically drops to ~18% whenever Jerry is speaking or listening, then smoothly returns.
+      </p>
+    </div>
+  </div>
+
+  <!-- On-Screen Live Announcement Toast -->
+  <div id="announcementToast" class="announcement-toast hidden" role="status" aria-live="polite">
+    <span class="toast-icon" id="toastIcon">🔔</span>
+    <span class="toast-text" id="toastText"></span>
+  </div>
+
+  <!-- =====================================================================
+       STEP 1: SET TIMER (Single Clean Announcement Interval)
+       ===================================================================== -->
+  <main id="step1View" class="step-container">
+    <div class="step-indicator">
+      <span class="step-pill active">1. Set Timer</span>
+      <span class="step-arrow">→</span>
+      <span class="step-pill">2. Add Tasks</span>
+    </div>
+
+    <div class="note-card step-card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Set Your Focus Timer</h2>
+          <p class="card-meta">Choose your focus duration and how often you want time updates.</p>
+        </div>
+      </div>
+
+      <!-- Live End-Time Preview Banner (with seconds) -->
+      <div class="endtime-banner">
+        <div class="endtime-left">
+          <span class="endtime-label">Will End At (if started now)</span>
+          <span class="endtime-value" id="endTimeValue">--:--:-- --</span>
+        </div>
+        <span class="endtime-tz" id="endTimeTz">--</span>
+      </div>
+
+      <div class="setup-grid">
+        <div class="field-group">
+          <label class="field-label" for="totalHoursInput">Total Timer</label>
+          <div class="hms-group" aria-label="Total Timer">
+            <label class="hms-seg">
+              <input id="totalHoursInput" type="number" inputmode="numeric" min="0" max="99" maxlength="2" oninput="if(this.value.length>2)this.value=this.value.slice(0,2)" value="00" class="hms-input" aria-label="Total hours" />
+              <span class="hms-suffix">h</span>
+            </label>
+            <label class="hms-seg">
+              <input id="totalMinutesInput" type="number" inputmode="numeric" min="0" max="59" maxlength="2" oninput="if(this.value.length>2)this.value=this.value.slice(0,2)" value="00" class="hms-input" aria-label="Total minutes" />
+              <span class="hms-suffix">m</span>
+            </label>
+            <label class="hms-seg">
+              <input id="totalSecondsInput" type="number" inputmode="numeric" min="0" max="59" maxlength="2" oninput="if(this.value.length>2)this.value=this.value.slice(0,2)" value="00" class="hms-input" aria-label="Total seconds" />
+              <span class="hms-suffix">s</span>
+            </label>
+          </div>
+          <button id="targetEndClockBtn" type="button" class="task-time-opt clock-picker-trigger" style="margin-top: 8px; width: 100%; justify-content: space-between;" aria-label="Set timer to end at a specific clock time">
+            <span>🕒 Or End At (Clock)</span>
+            <span id="targetEndClockDisplay" class="clock-picker-value">Pick time</span>
+          </button>
+          <input id="targetEndClockInput" type="hidden" />
+        </div>
+
+        <div class="field-group">
+          <label class="field-label" for="timeIntHoursInput">Time Update Every</label>
+          <div class="hms-group" aria-label="Time Update Interval">
+            <label class="hms-seg">
+              <input id="timeIntHoursInput" type="number" inputmode="numeric" min="0" max="99" maxlength="2" oninput="if(this.value.length>2)this.value=this.value.slice(0,2)" value="00" class="hms-input" aria-label="Time update hours" />
+              <span class="hms-suffix">h</span>
+            </label>
+            <label class="hms-seg">
+              <input id="timeIntMinutesInput" type="number" inputmode="numeric" min="0" max="59" maxlength="2" oninput="if(this.value.length>2)this.value=this.value.slice(0,2)" value="00" class="hms-input" aria-label="Time update minutes" />
+              <span class="hms-suffix">m</span>
+            </label>
+            <label class="hms-seg">
+              <input id="timeIntSecondsInput" type="number" inputmode="numeric" min="0" max="59" maxlength="2" oninput="if(this.value.length>2)this.value=this.value.slice(0,2)" value="00" class="hms-input" aria-label="Time update seconds" />
+              <span class="hms-suffix">s</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="field-group field-span-2">
+          <label class="field-label" for="announceModeSelect">Time Announcement Format</label>
+          <select id="announceModeSelect" class="input-field hms-select">
+            <option value="remaining">Remaining time</option>
+            <option value="elapsed">Completed (elapsed) time</option>
+            <option value="both">Both completed and remaining</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Optional Milestone Cues Toggle -->
+      <label class="option-toggle-row" for="milestoneCuesToggle">
+        <input id="milestoneCuesToggle" type="checkbox" checked class="option-checkbox" />
+        <span>
+          <strong>Halfway and final-minute cues</strong>
+          <small>Natural voice updates at the halfway point and with 1 minute left</small>
+        </span>
+      </label>
+
+      <div id="carriedOverNote" class="carried-note hidden"></div>
+
+      <div class="step-footer step-footer-row">
+        <button id="quickStartTimerBtn" class="btn btn-secondary btn-lg" type="button">
+          Start Timer Now
+        </button>
+        <button id="goToTasksBtn" class="btn btn-primary btn-lg" type="button">
+          Next: Add Tasks →
+        </button>
+      </div>
+    </div>
+  </main>
+
+  <!-- =====================================================================
+       STEP 2: ADD TASKS FOR THIS TIMER
+       ===================================================================== -->
+  <main id="step2View" class="step-container hidden">
+    <div class="step-indicator">
+      <button id="step1Breadcrumb" class="step-pill done clickable" type="button">✓ 1. Set Timer</button>
+      <span class="step-arrow">→</span>
+      <span class="step-pill active">2. Add Tasks</span>
+    </div>
+
+    <div class="timer-recap-bar">
+      <span id="timerRecapText">Timer ready</span>
+      <button id="backToTimerBtn" class="btn btn-ghost btn-xs" type="button">Edit timer</button>
+    </div>
+
+    <div class="note-card prompt-card">
+      <div class="prompt-icon" aria-hidden="true">✨</div>
+      <div class="prompt-content">
+        <div class="prompt-label">REVERSE IMAGING</div>
+        <p class="prompt-text">
+          Do a reverse imaging of the things you want to complete and add all the things you want to do here.
+        </p>
+      </div>
+    </div>
+
+    <div class="step2-workspace" id="step2Workspace">
+      <div class="note-card step-card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Tasks in Order</h2>
+          <p class="card-meta" id="taskCountMeta">0 tasks. Drag to reorder.</p>
+        </div>
+        <button id="clearCompletedBtn" class="btn btn-ghost btn-xs hidden" type="button">Clear completed</button>
+      </div>
+
+      <form id="addTaskForm" class="add-task-form" autocomplete="off">
+        <div class="add-task-row">
+          <div class="task-input-shell">
+            <input
+              id="newTaskInput"
+              type="text"
+              class="add-task-input task-input-bare"
+              placeholder="Add a task to complete in order..."
+              aria-label="New task"
+            />
+            <div class="inline-input-pills">
+              <label class="inline-pill-opt" title="Estimated duration (minutes)">
+                <svg class="mono-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2"/><path d="M9 2h6"/></svg>
+                <input id="newTaskEstInput" type="number" min="1" max="600" placeholder="--" class="inline-pill-num" aria-label="Estimated minutes (optional)" />
+                <span class="inline-pill-unit">m</span>
+              </label>
+              <button id="newTaskDueBtn" type="button" class="inline-pill-opt clock-picker-trigger icon-only-pill" title="Finish by (deadline)" aria-label="Finish by clock deadline (optional)">
+                <svg class="mono-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
+                <span id="newTaskDueDisplay" class="clock-picker-value is-placeholder"></span>
+              </button>
+              <input id="newTaskDueInput" type="hidden" />
+              <button id="newTaskNoteBtn" type="button" class="inline-pill-opt task-note-toggle-btn icon-only-pill" title="Add task note (Shift+Enter)" aria-label="Add task note" aria-expanded="false" aria-controls="newTaskNoteWrap">
+                <svg class="mono-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+              </button>
+            </div>
+          </div>
+          <button type="submit" class="btn btn-primary btn-sm">Add</button>
+        </div>
+        <div id="newTaskNoteWrap" class="task-note-composer hidden">
+          <textarea id="newTaskNoteInput" class="task-note-textarea" rows="3" placeholder="Write what you plan to do in this task (for your reference)..." aria-label="Task description or note (optional)"></textarea>
+        </div>
+      </form>
+
+      <!-- Step 2 Plan vs. Timer Reality Check Bar -->
+      <div id="taskPlanBar" class="task-plan-bar hidden">
+        <div class="task-plan-top-row">
+          <span id="taskPlanText" class="task-plan-text"></span>
+          <div class="task-plan-actions">
+            <button id="matchTimerToTasksBtn" class="btn btn-secondary btn-xs hidden" type="button" title="Extend main timer so all planned tasks fit">⏱ Extend Timer</button>
+          </div>
+        </div>
+        <div id="taskPlanClockBar" class="clock-bar-wrap hidden" aria-label="Horizontal schedule calendar"></div>
+        <div id="taskConflictStrip" class="conflict-strip hidden" aria-label="Schedule conflicts and quick fixes"></div>
+        <div id="step2TimelineBar" class="session-timeline-bar hidden" aria-label="Planned task timeline"></div>
+      </div>
+
+      <ul id="taskList" class="task-list" aria-label="Ordered task list"></ul>
+
+      <div id="emptyTasksState" class="empty-state">
+        <p>No tasks added yet. Picture your finished outcome, then list each step above in order.</p>
+      </div>
+
+      <div class="step-footer step-footer-row">
+        <button id="backStepBtn" class="btn btn-secondary btn-lg" type="button">← Back</button>
+        <button id="startTimerBtn" class="btn btn-primary btn-lg" type="button">Start Timer</button>
+      </div>
+    </div>
+
+    <!-- Side-by-Side Thin Vertical Track Schedule (Shown in Timeline Mode) -->
+    <aside id="taskPlanCalendar" class="note-card vtrack-panel hidden" aria-label="Live Vertical Schedule"></aside>
+    </div>
+  </main>
+
+  <!-- =====================================================================
+       STEP 3: FULL-SCREEN RUNNING FOCUS VIEW
+       ===================================================================== -->
+  <main id="focusView" class="focus-screen hidden">
+    <div class="focus-content">
+      <div class="focus-status-row">
+        <span class="focus-endtime-chip">
+          <span id="focusEndTimeLabel">Ends at</span>
+          <strong id="focusEndTimeValue">--:--:-- --</strong>
+          <span id="focusEndTimeTz" class="focus-tz-tag"></span>
+        </span>
+        <span id="focusSnoozeBadge" class="focus-snooze-chip hidden"></span>
+      </div>
+
+      <div class="focus-clock" id="remainingDisplay">00:00</div>
+
+      <div class="focus-sub-stats">
+        <span>Elapsed: <strong id="elapsedDisplay">00:00</strong></span>
+        <span class="dot-sep">·</span>
+        <span>Progress: <strong id="progressPctDisplay">0%</strong></span>
+        <span class="dot-sep">·</span>
+        <span>Next update: <strong id="nextUpdateDisplay">--:--</strong></span>
+      </div>
+      <div style="display:flex; justify-content:center; margin: -12px 0 6px;">
+        <span id="statusBadge" class="status-badge running">Running</span>
+      </div>
+      <div id="parallelTasksStrip" class="parallel-tasks-strip hidden" aria-label="Parallel running tasks"></div>
+
+      <div class="focus-progress-track">
+        <div id="progressBar" class="progress-fill" style="width: 0%"></div>
+        <div id="focusProgressSegments" class="focus-progress-segments" aria-hidden="true"></div>
+      </div>
+      <div id="focusTimelineLabels" class="focus-timeline-labels hidden" aria-label="Live task timeline"></div>
+
+      <!-- Current Active Task Card (with clean on-screen tick checkbox) -->
+      <div id="activeTaskBanner" class="focus-task-card hidden">
+        <div class="focus-task-top">
+          <span class="active-task-tag">CURRENT TASK</span>
+          <div class="focus-task-top-right">
+            <span id="focusTaskProgress" class="focus-task-progress"></span>
+          </div>
+        </div>
+        <div class="focus-task-main">
+          <input id="completeCurrentTaskCheckbox" type="checkbox" class="focus-task-checkbox" title="Mark current task completed" aria-label="Mark current task completed" />
+          <div id="activeTaskName" class="focus-task-title"></div>
+        </div>
+        <button id="activeTaskNoteBtn" type="button" class="focus-task-note-bar hidden" title="View or edit task note">
+          <svg class="mono-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+          <span class="focus-note-label">Add note...</span>
+        </button>
+        <div id="focusTaskTimeTracker" class="focus-task-tracker hidden">
+          <div class="focus-task-tracker-meta">
+            <span id="focusTaskSpentText">0m / 30m</span>
+            <span id="focusTaskDueText"></span>
+          </div>
+          <div class="focus-task-tracker-track">
+            <div id="focusTaskTrackerFill" class="focus-task-tracker-fill" style="width: 0%"></div>
+          </div>
+        </div>
+        <div id="focusPaceBanner" class="focus-pace-banner hidden"></div>
+        <div id="focusDeadlineStrip" class="focus-deadline-strip hidden" aria-label="Upcoming deadlines and live buffers"></div>
+        <div id="focusNextTaskLine" class="focus-next-task hidden"></div>
+      </div>
+
+      <!-- Latest On-Screen Announcement Line -->
+      <div id="focusAnnouncementBar" class="focus-announcement-bar hidden">
+        <span id="focusAnnouncementText"></span>
+      </div>
+
+      <!-- Minimal Controls: Pause/Resume and End -->
+      <div class="focus-controls">
+        <div id="pauseSplitWrap" class="pause-split-wrap">
+          <button id="pauseTimerBtn" class="btn btn-warning btn-xl" type="button">Pause</button>
+          <div id="timedPauseMenu" class="timed-pause-menu hidden" role="menu" aria-label="Pause options">
+            <div id="tpSetSection">
+              <div class="timed-pause-custom">
+                <input id="timedPauseCustomMin" type="number" min="1" max="180" placeholder="min" class="tp-custom-input" aria-label="Custom pause minutes" />
+                <button id="timedPauseCustomBtn" type="button" class="tp-go-btn">Pause</button>
+              </div>
+            </div>
+            <div id="tpAdjustSection" class="hidden">
+              <div id="tpAdjustTitle" class="timed-pause-title hidden" style="display:none">Adjust pause</div>
+              <div class="timed-pause-custom">
+                <input id="tpAdjustCustomMin" type="number" min="1" max="180" placeholder="min" class="tp-custom-input" aria-label="Adjust pause minutes" />
+                <button id="tpAdjustAddBtn" type="button" class="tp-go-btn">+ Add</button>
+                <button id="tpAdjustSubBtn" type="button" class="tp-go-btn">− Reduce</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <button id="resumeTimerBtn" class="btn btn-primary btn-xl hidden" type="button">Resume</button>
+        <button id="endTimerBtn" class="btn btn-secondary btn-xl" type="button">End</button>
+      </div>
+
+      <!-- Clean Live Transcript Box ("Start with 'Hey Jerry'" -> "Listening..." -> live text; click pill to speak) -->
+      <div id="noelTranscriptBox" class="noel-box hidden" role="button" tabindex="0" title="Click to speak directly to Jerry">
+        <span class="vad-dot" id="noelDot"></span>
+        <span id="noelBoxText">Start with "Hey Jerry"</span>
+      </div>
+    </div>
+  </main>
+
+  <!-- Modal 1: Voice Command 10-Second Confirmation (Barge-In Enabled, Safe Default No) -->
+  <div id="cmdConfirmModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="cmdConfirmTitle">
+    <div class="modal-card checkin-modal">
+      <div class="checkin-header">
+        <span class="checkin-pill">CONFIRM ACTION</span>
+        <span id="cmdConfirmCountdownBadge" class="countdown-badge">10s left</span>
+      </div>
+
+      <h2 id="cmdConfirmTitle" class="modal-title">Confirm Action</h2>
+      <div id="cmdConfirmBody" class="checkin-task-box"></div>
+
+      <div class="checkin-timer-track">
+        <div id="cmdConfirmTimerFill" class="checkin-timer-fill" style="width: 100%"></div>
+      </div>
+      <p class="checkin-default-note">
+        Defaults to <strong>No</strong> in <span id="cmdConfirmSecondsText">10</span> seconds if no confirmation is given.
+      </p>
+
+      <div id="cmdConfirmListenBar" class="voice-listen-bar hidden">
+        <span class="mic-pulse" aria-hidden="true">🎙️</span>
+        <span id="cmdConfirmListenStatus">Listening...</span>
+      </div>
+
+      <div class="checkin-actions">
+        <button id="cmdConfirmYesBtn" class="btn btn-success btn-lg" type="button">✓ Yes</button>
+        <button id="cmdConfirmNoBtn" class="btn btn-secondary btn-lg" type="button">✕ No</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 2: Voice Interval Value Prompt (10s Timeout, Barge-In Enabled) -->
+  <div id="intervalVoiceModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="intervalVoiceTitle">
+    <div class="modal-card checkin-modal">
+      <div class="checkin-header">
+        <span class="checkin-pill">UPDATE INTERVAL</span>
+        <span id="intervalVoiceCountdownBadge" class="countdown-badge">10s left</span>
+      </div>
+
+      <h2 id="intervalVoiceTitle" class="modal-title">Set Time Announcement Interval</h2>
+      <div id="intervalVoiceBody" class="checkin-task-box"></div>
+
+      <div class="checkin-timer-track">
+        <div id="intervalVoiceTimerFill" class="checkin-timer-fill" style="width: 100%"></div>
+      </div>
+      <p class="checkin-default-note">
+        Cancels automatically in <span id="intervalVoiceSecondsText">10</span> seconds if no response is given.
+      </p>
+
+      <div id="intervalVoiceListenBar" class="voice-listen-bar hidden">
+        <span class="mic-pulse" aria-hidden="true">🎙️</span>
+        <span id="intervalVoiceListenStatus">Listening...</span>
+      </div>
+
+      <div class="hms-group" style="margin-bottom: 12px;">
+        <label class="hms-seg">
+          <input id="wizardHoursInput" type="number" inputmode="numeric" min="0" max="99" value="00" class="hms-input" aria-label="New hours" />
+          <span class="hms-suffix">h</span>
+        </label>
+        <label class="hms-seg">
+          <input id="wizardMinutesInput" type="number" inputmode="numeric" min="0" max="59" value="05" class="hms-input" aria-label="New minutes" />
+          <span class="hms-suffix">m</span>
+        </label>
+        <label class="hms-seg">
+          <input id="wizardSecondsInput" type="number" inputmode="numeric" min="0" max="59" value="00" class="hms-input" aria-label="New seconds" />
+          <span class="hms-suffix">s</span>
+        </label>
+      </div>
+      <div class="checkin-actions">
+        <button id="wizardApplyValueBtn" class="btn btn-primary btn-lg" type="button">Continue</button>
+        <button id="wizardCancelBtn" class="btn btn-secondary btn-lg" type="button">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 3: All Tasks Completed Choice (Keep Timer Running vs Stop Now) -->
+  <div id="allDoneChoiceModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="allDoneTitle">
+    <div class="modal-card checkin-modal">
+      <div class="checkin-header">
+        <span class="summary-pill" style="margin-bottom: 0;">ALL TASKS COMPLETE</span>
+        <span id="allDoneCountdownBadge" class="countdown-badge">15s left</span>
+      </div>
+
+      <h2 id="allDoneTitle" class="modal-title">All your tasks are done!</h2>
+      <p class="modal-subtitle">
+        You are good to go. Would you like to keep the timer running until the end or stop it now?
+      </p>
+
+      <div id="allDoneListenBar" class="voice-listen-bar hidden">
+        <span class="mic-pulse" aria-hidden="true">🎙️</span>
+        <span id="allDoneListenStatus">Listening...</span>
+      </div>
+
+      <div class="checkin-actions">
+        <button id="allDoneKeepBtn" class="btn btn-primary btn-lg" type="button">Keep Timer Running</button>
+        <button id="allDoneStopBtn" class="btn btn-secondary btn-lg" type="button">Stop Timer Now</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 4: Session Summary (3 Buttons when Uncompleted: Not Enough Time / No Interest / End Here) -->
+  <div id="summaryModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="summaryTitle">
+    <div class="modal-card summary-modal">
+      <div class="summary-header">
+        <span class="summary-pill">TIMER ENDED</span>
+        <h2 id="summaryTitle" class="modal-title">Session Summary</h2>
+        <p id="summarySubtitle" class="modal-subtitle"></p>
+      </div>
+
+      <div class="summary-lists">
+        <div class="summary-box completed-box">
+          <h3>✓ Completed (<span id="summaryCompletedCount">0</span>)</h3>
+          <ul id="summaryCompletedList"></ul>
+        </div>
+        <div class="summary-box remaining-box">
+          <h3>⏳ Remaining (<span id="summaryRemainingCount">0</span>)</h3>
+          <ul id="summaryRemainingList"></ul>
+        </div>
+      </div>
+
+      <!-- 3 Buttons When Tasks Were Not Completed -->
+      <div id="summaryActionsRemaining" class="summary-actions">
+        <p class="summary-question">Why were the remaining tasks not completed?</p>
+        <div class="summary-three-btns">
+          <button id="notEnoughTimeBtn" class="btn btn-primary btn-lg" type="button">
+            Not Enough Time
+          </button>
+          <button id="noInterestBtn" class="btn btn-warning btn-lg" type="button">
+            No Interest
+          </button>
+          <button id="endHereBtn" class="btn btn-secondary btn-lg" type="button">
+            End Here
+          </button>
+        </div>
+      </div>
+
+      <div id="summaryActionsAllDone" class="summary-actions hidden">
+        <button id="startFreshBtn" class="btn btn-primary btn-lg" type="button">
+          Start New Timer with New Tasks
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 5: Pre-Session Reflection Checklist (5 Questions, Opened on "No Interest") -->
+  <div id="reflectionModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="reflectionTitle">
+    <div class="modal-card reflection-modal">
+      <div class="summary-header">
+        <span class="reflection-pill">PRE-TIMER CHECKLIST</span>
+        <h2 id="reflectionTitle" class="modal-title">Align Before Starting Remaining Tasks</h2>
+        <p class="modal-subtitle">
+          Review your uncompleted tasks below and confirm <strong>Yes</strong> on all 5 checkpoints to unlock your new timer.
+        </p>
+      </div>
+
+      <div class="reflection-tasks-box">
+        <div class="reflection-tasks-label">UNCOMPLETED TASKS FOR THIS CHECKLIST (<span id="reflectionTaskCount">0</span>)</div>
+        <ol id="reflectionTaskList" class="reflection-task-list"></ol>
+      </div>
+
+      <div class="reflection-list">
+        <!-- Q1 -->
+        <div class="reflection-item" data-q="q1">
+          <div class="reflection-question">
+            <span class="q-num">1</span>
+            <div>
+              <strong>Do you have a proper cue?</strong>
+              <input id="cueInput" type="text" class="input-field association-input" placeholder="What is the cue for this task? (optional)" />
+            </div>
+          </div>
+          <div class="yn-group" role="group" aria-label="Question 1 Yes or No">
+            <button type="button" class="yn-btn" data-q="q1" data-val="yes">Yes</button>
+            <button type="button" class="yn-btn" data-q="q1" data-val="no">No</button>
+          </div>
+        </div>
+
+        <!-- Q2 -->
+        <div class="reflection-item" data-q="q2">
+          <div class="reflection-question">
+            <span class="q-num">2</span>
+            <div>
+              <strong>Do you have a process which you can trust and excites you?</strong>
+              <input id="processInput" type="text" class="input-field association-input" placeholder="What is it? (optional)" />
+            </div>
+          </div>
+          <div class="yn-group" role="group" aria-label="Question 2 Yes or No">
+            <button type="button" class="yn-btn" data-q="q2" data-val="yes">Yes</button>
+            <button type="button" class="yn-btn" data-q="q2" data-val="no">No</button>
+          </div>
+        </div>
+
+        <!-- Q3 -->
+        <div class="reflection-item" data-q="q3">
+          <div class="reflection-question">
+            <span class="q-num">3</span>
+            <div>
+              <strong>Do you trust the task adds value?</strong>
+            </div>
+          </div>
+          <div class="yn-group" role="group" aria-label="Question 3 Yes or No">
+            <button type="button" class="yn-btn" data-q="q3" data-val="yes">Yes</button>
+            <button type="button" class="yn-btn" data-q="q3" data-val="no">No</button>
+          </div>
+        </div>
+
+        <!-- Q4 -->
+        <div class="reflection-item" data-q="q4">
+          <div class="reflection-question">
+            <span class="q-num">4</span>
+            <div>
+              <strong>Do you have a satisfying association for this task?</strong>
+              <input id="associationInput" type="text" class="input-field association-input" placeholder="What is it? (optional)" />
+            </div>
+          </div>
+          <div class="yn-group" role="group" aria-label="Question 4 Yes or No">
+            <button type="button" class="yn-btn" data-q="q4" data-val="yes">Yes</button>
+            <button type="button" class="yn-btn" data-q="q4" data-val="no">No</button>
+          </div>
+        </div>
+
+        <!-- Q5 -->
+        <div class="reflection-item" data-q="q5">
+          <div class="reflection-question">
+            <span class="q-num">5</span>
+            <div>
+              <strong>Are you doing everything in this or only the important thing that is impactful?</strong>
+              <input id="impactInput" type="text" class="input-field association-input" placeholder="What are you focusing on? (optional)" />
+            </div>
+          </div>
+          <div class="yn-group" role="group" aria-label="Question 5 Yes or No">
+            <button type="button" class="yn-btn" data-q="q5" data-val="yes">Yes</button>
+            <button type="button" class="yn-btn" data-q="q5" data-val="no">No</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="reflection-footer">
+        <span id="reflectionProgress" class="reflection-progress">0 / 5 confirmed Yes</span>
+        <div class="reflection-btns">
+          <button id="cancelReflectionBtn" class="btn btn-ghost" type="button">Back</button>
+          <button id="unlockTimerBtn" class="btn btn-primary btn-lg" type="button" disabled>
+            Proceed to Set Timer
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 6: Daily Reflection & Session History (with Delete) -->
+  <div id="historyModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="historyTitle">
+    <div class="modal-card reflection-modal">
+      <div class="history-modal-header">
+        <div>
+          <span class="summary-pill">SESSION LOG</span>
+          <h2 id="historyTitle" class="modal-title">Daily Reflection &amp; Session History</h2>
+        </div>
+        <div class="history-header-actions">
+          <button id="clearAllHistoryBtn" class="btn btn-ghost btn-xs hidden" type="button">Clear all</button>
+          <button id="closeHistoryBtn" class="close-x" type="button" aria-label="Close">&times;</button>
+        </div>
+      </div>
+
+      <div id="historyList" class="history-list"></div>
+    </div>
+  </div>
+
+  <!-- Modal 7: Alarm-Style Analog Clock Time Picker -->
+  <div id="alarmClockModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="alarmClockTitle">
+    <div class="modal-card clock-picker-modal">
+      <div class="clock-picker-top">
+        <span id="alarmClockTitle" class="clock-picker-subtitle">SELECT END TIME</span>
+        <div class="clock-digital-row">
+          <input id="clockHourBtn" type="text" inputmode="numeric" maxlength="2" class="clock-digit-btn active" value="12" aria-label="Select or type hour" />
+          <span class="clock-colon">:</span>
+          <input id="clockMinBtn" type="text" inputmode="numeric" maxlength="2" class="clock-digit-btn" value="00" aria-label="Select or type minute" />
+          <div class="clock-ampm-col" role="group" aria-label="AM or PM">
+            <button id="clockAmBtn" type="button" class="clock-ampm-btn active">AM</button>
+            <button id="clockPmBtn" type="button" class="clock-ampm-btn">PM</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="clock-dial-wrap">
+        <div id="clockDial" class="clock-dial" role="slider" aria-label="Clock dial">
+          <div class="clock-center-dot"></div>
+          <div id="clockHand" class="clock-hand">
+            <div class="clock-hand-tip"></div>
+          </div>
+          <div id="clockNumbers" class="clock-numbers"></div>
+        </div>
+      </div>
+
+      <div class="clock-picker-footer">
+        <button id="clockClearBtn" type="button" class="btn btn-ghost btn-sm">Clear</button>
+        <div class="clock-picker-actions">
+          <button id="clockCancelBtn" type="button" class="btn btn-ghost btn-sm">Cancel</button>
+          <button id="clockOkBtn" type="button" class="btn btn-primary btn-sm">Set Time</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 8: Start Timer Confirmation -->
+  <div id="startConfirmModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="startConfirmTitle">
+    <div class="modal-card start-confirm-card">
+      <div class="start-confirm-icon" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="13" r="8"></circle>
+          <path d="M12 9v4l2.5 1.5"></path>
+          <path d="M9 2h6"></path>
+        </svg>
+      </div>
+      <h2 id="startConfirmTitle" class="start-confirm-title">Start Focus Timer?</h2>
+      <p id="startConfirmSummary" class="start-confirm-subtitle"></p>
+      <div id="startConfirmStats" class="start-confirm-stats"></div>
+      <div class="start-confirm-actions">
+        <button id="startConfirmNoBtn" type="button" class="start-confirm-btn start-confirm-btn-cancel">Cancel</button>
+        <button id="startConfirmYesBtn" type="button" class="start-confirm-btn start-confirm-btn-primary">Start Timer</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 9: Unified Google Keep-Style Note Modal (Task Notes + Main Thoughts Note) -->
+  <div id="taskNoteModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="taskNoteModalTaskTitle">
+    <div class="modal-card keep-note-modal">
+      <div class="keep-note-top">
+        <input id="taskNoteModalTitleInput" type="text" class="keep-note-title-input hidden" placeholder="Title" aria-label="Note title" />
+        <h2 id="taskNoteModalTaskTitle" class="keep-note-title">Task</h2>
+      </div>
+      <div class="keep-note-body">
+        <textarea id="taskNoteModalTextarea" class="keep-note-textarea" rows="9" placeholder="Take a note..."></textarea>
+      </div>
+      <div class="keep-note-meta">
+        <span id="taskNoteEditedLabel" class="keep-note-edited"></span>
+      </div>
+      <div class="keep-note-footer">
+        <button id="closeTaskNoteModalBtn" class="keep-note-close-btn" type="button">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Custom Focus Keep Hover Card for Schedule Blocks -->
+  <div id="scheduleHoverCard" class="sched-hover-card hidden" role="tooltip"></div>
+
+  <script src="/app.js?v=111"></script>
+</body>
+</html>
