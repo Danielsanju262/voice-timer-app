@@ -6598,6 +6598,7 @@
         ms: dur,
         startMs,
         endMs,
+        pauseSpans: Array.isArray(t.pauseSpans) ? t.pauseSpans : [],
         status: 'done',
         isParallel: Boolean(t.isParallelRunner),
         dueBy: t.dueBy,
@@ -9176,7 +9177,7 @@
     if (pauseSplitWrap) pauseSplitWrap.classList.toggle('hidden', !isRunning);
     const tpMenu = document.getElementById('timedPauseMenu');
     if (tpMenu && !isRunning) tpMenu.classList.add('hidden');
-    el.pauseTimerBtn.classList.toggle('hidden', !isRunning || isClockBasedSession());
+    el.pauseTimerBtn.classList.toggle('hidden', !isRunning);
     el.resumeTimerBtn.classList.toggle('hidden', !isPaused);
 
     el.statusBadge.className = `status-badge ${isPaused ? 'paused' : 'running'}`;
