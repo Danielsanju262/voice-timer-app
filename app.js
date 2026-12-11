@@ -8796,6 +8796,7 @@
     const durStr = formatSpokenDuration(totalMs);
     announce(`Paused for ${durStr}.`, { interrupt: true, icon: '⏸️' });
     startTimedPauseTicker();
+    try { startAudioKeepAlive(); } catch (_) { }
   }
 
   function adjustTimedPause(deltaSeconds) {
