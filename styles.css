@@ -6157,8 +6157,14 @@ body.glance-mode .hcal-pin-tag-wrap.timer-end .hcal-due-tag {
   flex: 1;
   align-items: stretch;
 }
-.pause-split-wrap:has(#pauseTimerBtn.hidden) {
+.pause-split-wrap:has(#pauseTimerBtn.hidden):has(#timedPauseMenu.hidden) {
   display: none;
+}
+.pause-split-wrap:has(#pauseTimerBtn.hidden):has(#timedPauseMenu:not(.hidden)) {
+  flex: 0 0 0px;
+  width: 0;
+  min-width: 0;
+  overflow: visible;
 }
 .parallel-tasks-strip {
   display: flex;

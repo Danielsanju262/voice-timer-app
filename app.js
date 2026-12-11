@@ -12477,6 +12477,10 @@
     }
   });
 
+  if (el.pipTimerBtn) {
+    el.pipTimerBtn.addEventListener('click', openPipMiniTimer);
+  }
+
   loadState();
   loadLearnedCommands();
   loadMainNote();
