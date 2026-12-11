@@ -5250,7 +5250,7 @@
       let gateFlexPerTaskMs = flexPerOpenMs;
       if (group.targetEndMs !== null && gateOpenCount > 0) {
         const rawPerTaskMs = Math.max(0, windowMs - gateFixedMs) / gateOpenCount;
-        gateFlexPerTaskMs = Math.floor(rawPerTaskMs / 60000) * 60000;
+        gateFlexPerTaskMs = Math.floor(rawPerTaskMs / 1000) * 1000;
       }
 
       group.entries.forEach((e) => {
@@ -8882,6 +8882,7 @@
       const remToPinned = state.pinnedEndEpochMs - Date.now();
       state.totalMs = state.elapsedBeforePauseMs + remToPinned;
       state.totalSeconds = Math.round(state.totalMs / 1000);
+      state.nextTimeAnnounceMs = computeNextAlignedAnnounceMs(state.elapsedBeforePauseMs);
     }
     state.status = 'running';
     saveActiveSessionSnapshot();
@@ -9175,7 +9176,7 @@
     if (pauseSplitWrap) pauseSplitWrap.classList.toggle('hidden', !isRunning);
     const tpMenu = document.getElementById('timedPauseMenu');
     if (tpMenu && !isRunning) tpMenu.classList.add('hidden');
-    el.pauseTimerBtn.classList.toggle('hidden', !isRunning);
+    el.pauseTimerBtn.classList.toggle('hidden', !isRunning || isClockBasedSession());
     el.resumeTimerBtn.classList.toggle('hidden', !isPaused);
 
     el.statusBadge.className = `status-badge ${isPaused ? 'paused' : 'running'}`;
