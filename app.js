@@ -1059,8 +1059,9 @@
       state.pinnedEndEpochMs = raw.pinnedEndEpochMs || 0;
       state.sessionOriginEpochMs = raw.sessionOriginEpochMs || (now - elapsed);
       state.pausedAtEpochMs = raw.pausedAtEpochMs || (raw.status === 'paused' ? now : 0);
-      state.timedPauseEndMs = raw.timedPauseEndMs || 0;
-      state.timedPauseNextAnnounceMs = raw.timedPauseNextAnnounceMs || 0;
+    state.timedPauseEndMs = raw.timedPauseEndMs || 0;
+    state.timedPauseNextAnnounceMs = raw.timedPauseNextAnnounceMs || 0;
+    state.nextUntimedPauseAnnounceMs = raw.nextUntimedPauseAnnounceMs || 0;
       state.parallelTaskIds = Array.isArray(raw.parallelTaskIds) ? raw.parallelTaskIds : [];
       state.announcementTaskId = raw.announcementTaskId || null;
 
@@ -8672,6 +8673,10 @@
       showToast('Please set a time update interval greater than 0.', '⚠️');
       return false;
     }
+    if (timeIntSec >= totalSec) {
+      showToast('The time update interval must be shorter than the total timer duration.', '⚠️');
+      return false;
+    }
 
     state.totalSeconds = totalSec;
     state.timeIntervalSeconds = timeIntSec;
@@ -10255,6 +10260,20 @@
         el.voiceSettingsPopover.classList.remove('hidden');
       }
     });
+    const voiceSettingsBtnStep1 = document.getElementById('voiceSettingsBtnStep1');
+    if (voiceSettingsBtnStep1) {
+      voiceSettingsBtnStep1.addEventListener('click', () => {
+        const willOpen = el.voiceSettingsPopover.classList.contains('hidden');
+        closeAllPopovers();
+        if (willOpen) {
+          checkServerAiStatus();
+          el.voiceSettingsPopover.classList.remove('hidden');
+        }
+      });
+    }
+    if (el.glanceModeBtn) {
+      el.glanceModeBtn.addEventListener('click', toggleGlanceMode);
+    }
     window.addEventListener('beforeunload', () => {
       if (state.status !== 'idle') saveActiveSessionSnapshot();
     });
@@ -10332,7 +10351,8 @@
       if (
         !el.voiceSettingsPopover.classList.contains('hidden') &&
         !el.voiceSettingsPopover.contains(e.target) &&
-        !el.voiceSettingsBtn.contains(e.target)
+        !el.voiceSettingsBtn.contains(e.target) &&
+        !(document.getElementById('voiceSettingsBtnStep1') || { contains: () => false }).contains(e.target)
       ) {
         el.voiceSettingsPopover.classList.add('hidden');
       }
@@ -10584,6 +10604,23 @@
         renderLiveTaskList();
         triggerPulseFeedback(el.taskList);
         showToast('Tasks sorted by earliest clock deadline!', '🕒');
+      });
+    }
+
+    if (el.planViewBarBtn) {
+      el.planViewBarBtn.addEventListener('click', () => {
+        state.planViewMode = 'bar';
+        saveSettings();
+        updatePlanViewToggleUI();
+        renderTasks();
+      });
+    }
+    if (el.planViewCalBtn) {
+      el.planViewCalBtn.addEventListener('click', () => {
+        state.planViewMode = 'calendar';
+        saveSettings();
+        updatePlanViewToggleUI();
+        renderTasks();
       });
     }
 

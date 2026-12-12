@@ -6334,3 +6334,10 @@ body.glance-mode .hcal-pin-tag-wrap.timer-end .hcal-due-tag {
 body:has(.modal-backdrop:not(.hidden)) {
   overflow: hidden;
 }
+
+#planViewBarBtn.active,
+#planViewCalBtn.active {
+  background: var(--accent);
+  color: #ffffff;
+  border-color: var(--accent);
+}

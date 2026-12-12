@@ -39,6 +39,9 @@
       <button id="openHistoryBtn" class="btn btn-secondary btn-sm" type="button" title="View session history and reflections">
         History
       </button>
+      <button id="voiceSettingsBtnStep1" class="btn btn-secondary btn-sm" type="button" title="Voice and AI settings" aria-label="Voice and AI settings">
+        ⚙️ Voice
+      </button>
 
       <!-- Shown only during Active Focus Timer -->
       <div id="timerVoiceControls" class="voice-controls-group hidden">
@@ -62,7 +65,7 @@
             <line x1="12" y1="17" x2="12" y2="21"></line>
           </svg>
         </button>
-        <button id="glanceModeBtn" class="icon-btn" type="button" style="display:none" title="Toggle Glance Mode (low-glare second-monitor view)" aria-label="Toggle Glance Mode" aria-pressed="false">
+        <button id="glanceModeBtn" class="icon-btn" type="button" title="Toggle Glance Mode (low-glare second-monitor view)" aria-label="Toggle Glance Mode" aria-pressed="false">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
           </svg>
@@ -580,6 +583,9 @@
           <h2 class="card-title">Tasks in Order</h2>
           <p class="card-meta" id="taskCountMeta">0 tasks. Drag to reorder.</p>
         </div>
+        <button id="planViewBarBtn" class="btn btn-ghost btn-xs" type="button" aria-pressed="true" title="Bar plan view">Bar</button>
+        <button id="planViewCalBtn" class="btn btn-ghost btn-xs" type="button" aria-pressed="false" title="Calendar plan view">Calendar</button>
+        <button id="sortByDeadlineBtn" class="btn btn-ghost btn-xs hidden" type="button" title="Sort tasks by deadline">Sort by deadline</button>
         <button id="clearCompletedBtn" class="btn btn-ghost btn-xs hidden" type="button">Clear completed</button>
       </div>
 
@@ -1081,8 +1087,11 @@
       </div>
       <div class="keep-note-meta">
         <span id="taskNoteEditedLabel" class="keep-note-edited"></span>
+        <span id="taskNoteTypeHint" class="keep-note-edited">Tip: type @ to mention a task</span>
       </div>
       <div class="keep-note-footer">
+        <button id="taskNoteClearBtn" class="keep-note-close-btn" type="button">Clear</button>
+        <button id="taskNoteCancelBtn" class="keep-note-close-btn" type="button">Cancel</button>
         <button id="closeTaskNoteModalBtn" class="keep-note-close-btn" type="button">Close</button>
       </div>
     </div>

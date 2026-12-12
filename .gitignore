@@ -5,3 +5,6 @@ __pycache__/
 tts_cache/
 learned_commands.json
 tts_index.json
+usage_stats.json
+models/
+wake_words/

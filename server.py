@@ -36,17 +36,9 @@ try:
 except ImportError:
     _sd = None
 
-try:
-    import edge_tts
-except ImportError:
-    edge_tts = None
-
-try:
-    from faster_whisper import WhisperModel as _FasterWhisperModel
-    from faster_whisper.vad import get_vad_model as _get_silero_vad_model
-except ImportError:
-    _FasterWhisperModel = None
-    _get_silero_vad_model = None
+edge_tts = None
+_FasterWhisperModel = None
+_get_silero_vad_model = None
 
 try:
     import soundfile as _sf
@@ -58,10 +50,7 @@ try:
 except ImportError:
     _requests = None
 
-try:
-    from kokoro_onnx import Kokoro as _KokoroTTS
-except ImportError:
-    _KokoroTTS = None
+_KokoroTTS = None
 
 try:
     import comtypes as _comtypes
@@ -69,6 +58,49 @@ try:
 except ImportError:
     _comtypes = None
     _AudioUtilities = None
+
+def _module_available(name: str) -> bool:
+    try:
+        import importlib.util
+        return importlib.util.find_spec(name) is not None
+    except Exception:
+        return False
+
+
+def _ensure_edge_tts():
+    global edge_tts
+    if edge_tts is None:
+        try:
+            import edge_tts as _m
+            edge_tts = _m
+        except Exception:
+            pass
+    return edge_tts
+
+
+def _ensure_kokoro():
+    global _KokoroTTS
+    if _KokoroTTS is None:
+        try:
+            from kokoro_onnx import Kokoro as _K
+            _KokoroTTS = _K
+        except Exception:
+            pass
+    return _KokoroTTS
+
+
+def _ensure_whisper():
+    global _FasterWhisperModel, _get_silero_vad_model
+    if _FasterWhisperModel is None:
+        try:
+            from faster_whisper import WhisperModel as _W
+            from faster_whisper.vad import get_vad_model as _V
+            _FasterWhisperModel = _W
+            _get_silero_vad_model = _V
+        except Exception:
+            pass
+    return _FasterWhisperModel
+
 
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("FOCUSKEEP_PORT", "8765"))
@@ -334,6 +366,8 @@ class WindowsServerAudioPlayer:
             pass
 
     def _decode_mp3_pcm(self, mp3_path: Path):
+        if _ensure_av() is None:
+            raise RuntimeError("PyAV is not installed")
         container = _av.open(str(mp3_path))
         try:
             stream = container.streams.audio[0]
@@ -381,7 +415,7 @@ class WindowsServerAudioPlayer:
 
         is_wav = mp3_path.suffix.lower() == ".wav"
         use_sd = (is_wav or self._mci is None) and _sd is not None and _np is not None and (
-            (is_wav and _sf is not None) or (not is_wav and _av is not None)
+            (is_wav and _sf is not None) or (not is_wav and _ensure_av() is not None)
         )
         if not use_sd and self._mci is None:
             raise RuntimeError("Audio playback unavailable (install sounddevice + av/soundfile)")
@@ -450,6 +484,8 @@ atexit.register(AUDIO_DUCKER.restore_now)
 
 
 async def _synthesize_edge_tts(text: str, voice: str, rate: str, pitch: str) -> bytes:
+    if _ensure_edge_tts() is None:
+        raise RuntimeError("edge-tts is not installed")
     communicate = edge_tts.Communicate(text=text, voice=voice, rate=rate, pitch=pitch)
     chunks = []
     async for chunk in communicate.stream():
@@ -710,7 +746,7 @@ MODELS_DIR = APP_DIR / "models"
 
 def _get_kokoro_tts():
     global _KOKORO_MODEL
-    if _KokoroTTS is None or _sf is None:
+    if _ensure_kokoro() is None or _sf is None:
         return None
     with _KOKORO_LOCK:
         if _KOKORO_MODEL is not None:
@@ -786,7 +822,7 @@ def synthesize_mp3(text: str, voice: str, rate: str, pitch: str = "+0Hz") -> tup
             last_err = exc
 
     # Primary online: edge-tts (Ava Neural)
-    if not audio_bytes and edge_tts is not None:
+    if not audio_bytes and _ensure_edge_tts() is not None:
         for attempt in range(3):
             try:
                 future = asyncio.run_coroutine_threadsafe(
@@ -957,7 +993,7 @@ CORE_AVA_PHRASES = [
 
 
 def _prewarm_phrases_async(phrases: list[str], rate: str = "+0%", pitch: str = "+0Hz"):
-    if edge_tts is None or not phrases:
+    if _ensure_edge_tts() is None or not phrases:
         return
 
     def _worker():
@@ -983,7 +1019,7 @@ def _prewarm_core_ava_phrases():
 
 def _get_whisper_model():
     global _WHISPER_MODEL
-    if _FasterWhisperModel is None:
+    if _ensure_whisper() is None:
         raise RuntimeError("faster-whisper is not installed")
     with _WHISPER_LOCK:
         if _WHISPER_MODEL is None:
@@ -1001,7 +1037,7 @@ def _get_whisper_model():
 
 def _prewarm_whisper_model():
     """Pre-load Whisper in the background at server startup so the first 'Hey Jerry' has 0s cold-start lag."""
-    if _FasterWhisperModel is None:
+    if _ensure_whisper() is None:
         return
     try:
         _get_whisper_model()
@@ -1031,10 +1067,18 @@ def _play_instant_chime():
         pass
 
 
-try:
-    import av as _av
-except ImportError:
-    _av = None
+_av = None
+
+
+def _ensure_av():
+    global _av
+    if _av is None:
+        try:
+            import av as _m
+            _av = _m
+        except Exception:
+            pass
+    return _av
 
 _GROQ_STT_COOLDOWN_UNTIL = 0.0
 
@@ -1348,7 +1392,7 @@ class OSVoiceListener:
     BLOCK_SAMPLES = 512  # 32ms frames (exact native frame size for Silero VAD ONNX)
 
     def __init__(self):
-        self.available = _sd is not None and _np is not None and _FasterWhisperModel is not None
+        self.available = _sd is not None and _np is not None and _module_available("faster_whisper")
         self.enabled = False
         self.device_index = None
         self.sensitivity = 5  # 1..10
@@ -1506,6 +1550,8 @@ class OSVoiceListener:
         vad_h = None
         vad_c = None
         vad_ctx = None
+        if _get_silero_vad_model is None:
+            _ensure_whisper()
         if _get_silero_vad_model is not None and _np is not None:
             try:
                 silero_vad = _get_silero_vad_model()
@@ -1803,7 +1849,7 @@ MISTRAL_MODEL = os.environ.get("FOCUSKEEP_MISTRAL_MODEL", "mistral-small-latest"
 OLLAMA_URL = os.environ.get("FOCUSKEEP_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
 OLLAMA_MODEL = os.environ.get("FOCUSKEEP_OLLAMA_MODEL", "qwen2.5:3b")
 USAGE_FILE = APP_DIR / "usage_stats.json"
-USAGE_LOCK = threading.Lock()
+USAGE_LOCK = threading.RLock()
 
 # Free-tier reference daily request budgets (used for clean local progress display)
 DAILY_BUDGET_HINT = {
@@ -1895,30 +1941,32 @@ def _is_provider_in_cooldown(prov_info: dict) -> bool:
 
 
 def _mark_provider_success(name: str):
-    data = _load_usage()
-    info = data["providers"][name]
-    info["requestsToday"] = int(info.get("requestsToday", 0)) + 1
-    info["status"] = "ready"
-    info["cooldownUntil"] = None
-    info["lastError"] = ""
-    data["activeProvider"] = name
-    _save_usage(data)
+    with USAGE_LOCK:
+        data = _load_usage()
+        info = data["providers"][name]
+        info["requestsToday"] = int(info.get("requestsToday", 0)) + 1
+        info["status"] = "ready"
+        info["cooldownUntil"] = None
+        info["lastError"] = ""
+        data["activeProvider"] = name
+        _save_usage(data)
 
 
 def _mark_provider_limit(name: str, http_code: int, retry_after_sec: int = 0):
-    data = _load_usage()
-    info = data["providers"][name]
-    now = datetime.datetime.now(datetime.timezone.utc)
-    if retry_after_sec > 0:
-        until = now + datetime.timedelta(seconds=retry_after_sec)
-    elif http_code == 429:
-        until = now + datetime.timedelta(minutes=5)
-    else:
-        until = (now + datetime.timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
-    info["status"] = "limited"
-    info["cooldownUntil"] = until.isoformat()
-    info["lastError"] = f"HTTP {http_code}"
-    _save_usage(data)
+    with USAGE_LOCK:
+        data = _load_usage()
+        info = data["providers"][name]
+        now = datetime.datetime.now(datetime.timezone.utc)
+        if retry_after_sec > 0:
+            until = now + datetime.timedelta(seconds=retry_after_sec)
+        elif http_code == 429:
+            until = now + datetime.timedelta(minutes=5)
+        else:
+            until = (now + datetime.timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+        info["status"] = "limited"
+        info["cooldownUntil"] = until.isoformat()
+        info["lastError"] = f"HTTP {http_code}"
+        _save_usage(data)
 
 
 def _get_status_payload() -> dict:
@@ -1946,9 +1994,9 @@ def _get_status_payload() -> dict:
         "activeProvider": data.get("activeProvider", "groq"),
         "nextDailyResetIso": _next_utc_midnight_iso(),
         "usage": data["providers"],
-        "whisperAvailable": _FasterWhisperModel is not None,
-        "sileroVadAvailable": _get_silero_vad_model is not None,
-        "kokoroTtsAvailable": _KokoroTTS is not None,
+        "whisperAvailable": _module_available("faster_whisper"),
+        "sileroVadAvailable": _module_available("faster_whisper"),
+        "kokoroTtsAvailable": _module_available("kokoro_onnx"),
         "osVoiceAvailable": OS_VOICE_LISTENER.available,
         "osVoiceActive": OS_VOICE_LISTENER.is_active(),
         "cachedPhrasesCount": cached_count,
@@ -2280,9 +2328,28 @@ class FocusKeepHandler(http.server.SimpleHTTPRequestHandler):
         self.send_error(403, "Directory listing disabled")
         return None
 
+    def _read_body_capped(self, cap: int) -> bytes:
+        """Read up to cap bytes of request body, draining any remainder so
+        HTTP/1.1 keep-alive connections stay in sync for the next request."""
+        try:
+            length = int(self.headers.get("Content-Length", "0") or 0)
+        except (TypeError, ValueError):
+            length = 0
+        if length <= 0:
+            return b""
+        to_read = min(length, cap)
+        data = self.rfile.read(to_read) if to_read > 0 else b""
+        remaining = length - to_read
+        while remaining > 0:
+            chunk = self.rfile.read(min(remaining, 65536))
+            if not chunk:
+                break
+            remaining -= len(chunk)
+        return data
+
     def do_GET(self):
-        from urllib.parse import urlsplit
-        req_path = urlsplit(self.path).path
+        from urllib.parse import urlsplit, unquote
+        req_path = unquote(urlsplit(self.path).path)
         if req_path == "/api/status":
             self._send_json(200, _get_status_payload())
             return
@@ -2341,8 +2408,8 @@ class FocusKeepHandler(http.server.SimpleHTTPRequestHandler):
         if not self._is_local_origin():
             self.send_error(403, "Forbidden")
             return
-        from urllib.parse import urlsplit
-        req_path = urlsplit(self.path).path
+        from urllib.parse import urlsplit, unquote
+        req_path = unquote(urlsplit(self.path).path)
         if req_path == "/api/understand":
             self._handle_understand()
             return
@@ -2378,8 +2445,7 @@ class FocusKeepHandler(http.server.SimpleHTTPRequestHandler):
             return
 
         try:
-            length = int(self.headers.get("Content-Length", "0"))
-            raw = self.rfile.read(min(length, 16384))
+            raw = self._read_body_capped(16384)
             payload = json.loads(raw.decode("utf-8"))
             text = str(payload.get("text", "")).strip()
             voice = str(payload.get("voice", DEFAULT_VOICE)).strip()
@@ -2409,11 +2475,10 @@ class FocusKeepHandler(http.server.SimpleHTTPRequestHandler):
 
     def _handle_stt(self):
         try:
-            length = int(self.headers.get("Content-Length", "0"))
-            if length <= 0 or length > 10 * 1024 * 1024:
+            audio_bytes = self._read_body_capped(10 * 1024 * 1024)
+            if not audio_bytes:
                 self._send_json(400, {"error": "Invalid audio size"})
                 return
-            audio_bytes = self.rfile.read(length)
             ctype = (self.headers.get("Content-Type") or "").lower()
             suffix = ".wav" if "wav" in ctype else ".webm"
             text = transcribe_local_whisper(audio_bytes, suffix=suffix)
@@ -2423,8 +2488,7 @@ class FocusKeepHandler(http.server.SimpleHTTPRequestHandler):
 
     def _handle_tts_prepare(self):
         try:
-            length = int(self.headers.get("Content-Length", "0"))
-            raw = self.rfile.read(min(length, 16384))
+            raw = self._read_body_capped(16384)
             payload = json.loads(raw.decode("utf-8"))
             text = str(payload.get("text", "")).strip()
             voice = str(payload.get("voice", DEFAULT_VOICE)).strip()
@@ -2452,8 +2516,7 @@ class FocusKeepHandler(http.server.SimpleHTTPRequestHandler):
 
     def _handle_tts_speak(self):
         try:
-            length = int(self.headers.get("Content-Length", "0"))
-            raw = self.rfile.read(min(length, 16384))
+            raw = self._read_body_capped(16384)
             payload = json.loads(raw.decode("utf-8"))
             text = str(payload.get("text", "")).strip()
             voice = str(payload.get("voice", DEFAULT_VOICE)).strip()
@@ -2491,8 +2554,7 @@ class FocusKeepHandler(http.server.SimpleHTTPRequestHandler):
 
     def _handle_voice_config(self):
         try:
-            length = int(self.headers.get("Content-Length", "0"))
-            raw = self.rfile.read(min(length, 32768))
+            raw = self._read_body_capped(32768)
             payload = json.loads(raw.decode("utf-8")) if raw else {}
             OS_VOICE_LISTENER.configure(**payload)
             self._send_json(200, {
@@ -2505,8 +2567,7 @@ class FocusKeepHandler(http.server.SimpleHTTPRequestHandler):
 
     def _handle_keep_awake(self):
         try:
-            length = int(self.headers.get("Content-Length", "0"))
-            raw = self.rfile.read(min(length, 4096))
+            raw = self._read_body_capped(4096)
             payload = json.loads(raw.decode("utf-8")) if raw else {}
             active = bool(payload.get("active", False))
             SCREEN_KEEP_AWAKE.set_active(active)
@@ -2516,9 +2577,7 @@ class FocusKeepHandler(http.server.SimpleHTTPRequestHandler):
 
     def _handle_tts_stop(self):
         try:
-            length = int(self.headers.get("Content-Length", "0") or 0)
-            if length > 0:
-                self.rfile.read(min(length, 4096))
+            self._read_body_capped(4096)
             SERVER_AUDIO_PLAYER.stop()
             AUDIO_DUCKER.unduck("speaking")
             self._send_json(200, {"ok": True})
@@ -2527,8 +2586,7 @@ class FocusKeepHandler(http.server.SimpleHTTPRequestHandler):
 
     def _handle_audio_duck(self):
         try:
-            length = int(self.headers.get("Content-Length", "0"))
-            raw = self.rfile.read(min(length, 4096))
+            raw = self._read_body_capped(4096)
             payload = json.loads(raw.decode("utf-8")) if raw else {}
             active = bool(payload.get("active", False))
             reason = str(payload.get("reason", "listening")).strip() or "listening"
@@ -2542,8 +2600,7 @@ class FocusKeepHandler(http.server.SimpleHTTPRequestHandler):
 
     def _handle_tts_prewarm(self):
         try:
-            length = int(self.headers.get("Content-Length", "0"))
-            raw = self.rfile.read(min(length, 65536))
+            raw = self._read_body_capped(65536)
             payload = json.loads(raw.decode("utf-8"))
             phrases = payload.get("phrases") or []
             if not isinstance(phrases, list):
@@ -2558,8 +2615,7 @@ class FocusKeepHandler(http.server.SimpleHTTPRequestHandler):
 
     def _handle_learn(self):
         try:
-            length = int(self.headers.get("Content-Length", "0"))
-            raw = self.rfile.read(min(length, 16384))
+            raw = self._read_body_capped(16384)
             payload = json.loads(raw.decode("utf-8"))
             text = str(payload.get("text", "")).strip()
             action = str(payload.get("action", "")).strip()
@@ -2571,8 +2627,7 @@ class FocusKeepHandler(http.server.SimpleHTTPRequestHandler):
 
     def _handle_understand(self):
         try:
-            length = int(self.headers.get("Content-Length", "0"))
-            raw = self.rfile.read(min(length, 32768))
+            raw = self._read_body_capped(32768)
             payload = json.loads(raw.decode("utf-8"))
             text = str(payload.get("text", "")).strip()
             context = payload.get("context") or {}
@@ -2632,7 +2687,7 @@ def main():
     print("  Focus Keep: Local Voice & Task Timer App    ")
     print("==============================================")
     print(f"  Running at : {url}")
-    print(f"  Neural TTS : {'Enabled (edge-tts)' if edge_tts else 'Fallback (Browser Voice)'}")
+    print(f"  Neural TTS : {'Enabled (edge-tts)' if _module_available('edge_tts') else 'Fallback (Browser Voice)'}")
     print("  Close this window or press Ctrl+C to stop.")
     print("")
 
