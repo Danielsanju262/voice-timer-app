@@ -6161,6 +6161,7 @@ body.glance-mode .hcal-pin-tag-wrap.timer-end .hcal-due-tag {
   display: none;
 }
 .pause-split-wrap:has(#pauseTimerBtn.hidden):has(#timedPauseMenu:not(.hidden)) {
+  position: static;
   flex: 0 0 0px;
   width: 0;
   min-width: 0;
