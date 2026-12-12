@@ -16,7 +16,7 @@
   const CMD_CONFIRM_TIMEOUT_SEC = 10;
   const ALL_DONE_TIMEOUT_SEC = 15;
   const NOEL_INITIAL_LISTEN_MS = 4500;
-  const NOEL_FOLLOWUP_LISTEN_MS = 2000;
+  const NOEL_FOLLOWUP_LISTEN_MS = 3000;
   const DYNAMIC_TTS_TIMEOUT_MS = 4500;
 
   const CURATED_TIMEZONES = [
@@ -1595,9 +1595,9 @@
         activeDuckReasons.add('speaking');
         setFocusMusicDucked(true);
         syncServerVoiceConfig();
-        // Pause idle wake listener while Jerry speaks (barge-in stays active when a modal or follow-up is open)
-        if (state.noelState === 'idle' && !anyModalOpen()) {
-          stopVoiceRecognition();
+        // Keep wake listener active while Jerry speaks so user can say "stop" to interrupt
+        if (state.micMode && state.view === 'focus' && state.noelState === 'idle' && !anyModalOpen() && !state.recognitionActive) {
+          startContinuousWakeListener();
         }
         let completedNormally = true;
 
@@ -2555,7 +2555,7 @@
 
   function startContinuousWakeListener() {
     if (state.noelState !== 'idle' || anyModalOpen() || !state.micMode || state.view !== 'focus') return;
-    if (state.isSpeaking || Date.now() - state.lastSpeakEndedAt < 850) return;
+    if (!state.isSpeaking && Date.now() - state.lastSpeakEndedAt < 850) return;
 
     const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRec) {
@@ -2577,10 +2577,21 @@
     let wokeUp = false;
 
     recognition.onresult = (event) => {
-      if (wokeUp || anyModalOpen() || state.noelState !== 'idle' || state.isSpeaking) return;
+      if (wokeUp || anyModalOpen() || state.noelState !== 'idle') return;
 
       const candidates = collectTranscriptCandidates(event);
       if (candidates.length === 0) return;
+
+      if (state.isSpeaking) {
+        const saidStop = candidates.some((cand) => /\bstop\b/i.test(cand));
+        if (saidStop) {
+          wokeUp = true;
+          state.suppressNextFollowup = true;
+          stopSpeaking({ clearQueue: true });
+          enterNoelActiveListening('initial', false, 3000);
+        }
+        return;
+      }
 
       let matchedTranscript = '';
       let wakeMatch = null;
@@ -2690,7 +2701,7 @@
     return name ? `Yes ${name}?` : 'Yes?';
   }
 
-  function enterNoelActiveListening(stage, speakWakeGreeting = false) {
+  function enterNoelActiveListening(stage, speakWakeGreeting = false, customWindowMs = null) {
     if (!state.micMode || state.view !== 'focus' || anyModalOpen()) {
       resetNoelSession();
       return;
@@ -2711,7 +2722,7 @@
     setSystemAudioDucked(true, 'listening');
     setNoelBox('Listening...', true);
 
-    const windowMs = stage === 'initial' ? NOEL_INITIAL_LISTEN_MS : NOEL_FOLLOWUP_LISTEN_MS;
+    const windowMs = customWindowMs || (stage === 'initial' ? NOEL_INITIAL_LISTEN_MS : NOEL_FOLLOWUP_LISTEN_MS);
     let heardAnySpeech = false;
     let latestTranscript = '';
     let resolved = false;
@@ -3355,7 +3366,7 @@
     if (!t) return null;
 
     // -1. Dismiss follow-up listening immediately
-    if (/^(that'?s it|that is it|nothing else|never ?mind|stop listening|i'?m good|all good)\b/.test(t)) {
+    if (/^(that'?s it|that is it|nothing else|nothing|never ?mind|stop listening|i'?m good|all good|okay|ok|thank you|thanks)\b/.test(t)) {
       return 'dismiss_listening';
     }
 
@@ -6351,10 +6362,11 @@
       if (it.dueMs !== null && !it.task.estMinutes) {
         return;
       }
-      const dur = Math.max(60000, it.allocatedMs || 0);
+      const rawAllocMs = Math.max(0, it.allocatedMs || 0);
+      const dur = rawAllocMs > 0 ? Math.max(60000, rawAllocMs) : 0;
       const startMs = cursorMs;
-      const endMs = startMs + dur;
-      cursorMs = endMs;
+      const endMs = startMs + Math.max(60000, dur);
+      cursorMs = startMs + dur;
       allSegments.push({
         id: it.task.id,
         title: it.task.title,
@@ -6499,12 +6511,12 @@
         const cappedTitle = words.length > 5 ? `${words.slice(0, 5).join(' ')}…` : words.join(' ');
         const showInside = widthPct >= 14;
         const shortLabel = `${escapeHtml(cappedTitle)} <small>${escapeHtml(durStr)}</small>`;
-        const placeSideLeft = rightPct > 72;
+        const placeSideLeft = rightPct > 55;
         const sideLabelHtml = showInside
           ? ''
           : placeSideLeft
             ? `<span class="hcal-side-lbl side-left" data-hover-key="${hoverKey}" style="right:${(100 - leftPct + 0.8).toFixed(2)}%">${shortLabel}</span>`
-            : `<span class="hcal-side-lbl side-right" data-hover-key="${hoverKey}" style="left:${(rightPct + 0.8).toFixed(2)}%">${shortLabel}</span>`;
+            : `<span class="hcal-side-lbl side-right" data-hover-key="${hoverKey}" style="left:calc(${leftPct.toFixed(2)}% + max(${widthPct.toFixed(2)}%, 22px) + 6px)">${shortLabel}</span>`;
 
         return `<div class="hcal-row" draggable="true" data-hcal-task-id="${escapeHtml(seg.id)}" style="top:${rowTop - 3}px;height:${rowStepPx}px">
           <div class="${cls}" data-hover-key="${hoverKey}" style="left:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%">
@@ -11256,8 +11268,8 @@
         }
 
         .pip-task-seg:hover { background: rgba(251, 188, 4, 0.35) !important; outline: 1.5px solid #f59e0b; z-index: 2; }
-        .bar-track { position: relative; height: 16px; background: #f1f3f4; border-radius: 99px; overflow: visible; }
-        .bar-fill { height: 100%; background: #fbbc04; width: 0%; border-radius: 99px; transition: width 0.25s linear, background 0.25s ease; }
+        .bar-track { position: relative; height: 16px; background: #f1f3f4; border-radius: 0; overflow: visible; }
+        .bar-fill { height: 100%; background: #fbbc04; width: 0%; border-radius: 0; transition: width 0.25s linear, background 0.25s ease; }
         .bar-fill.warn { background: #f59e0b; }
         .bar-fill.danger { background: #dc2626; }
         .bar-checkpoints { position: absolute; inset: 0; pointer-events: none; }
@@ -11715,6 +11727,12 @@
     if (pctEl) pctEl.textContent = `${pct}%`;
     const barEl = doc.getElementById('pipBar');
     barEl.style.width = `${pct}%`;
+    const curActiveForBar = getCurrentActiveTask();
+    const spentMin = curActiveForBar ? Math.floor((curActiveForBar.spentMs || 0) / 60000) : 0;
+    const spentStr = curActiveForBar ? (spentMin > 0 ? `${formatEstMinutes(spentMin)} spent` : '<1m spent') : '';
+    const barTip = curActiveForBar ? `${curActiveForBar.title} · ${spentStr}` : 'Focus Timer';
+    barEl.title = barTip;
+    barEl.setAttribute('data-ui-tip', barTip);
 
     const sched = computeTaskSchedule();
     // Render only upcoming (future) checkpoint dots along the PiP progress bar with live countdown

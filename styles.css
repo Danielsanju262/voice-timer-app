@@ -3195,7 +3195,8 @@ body.glance-mode .music-volume-block {
   border: 1.5px dashed #dc2626;
   border-left: 3.5px solid #dc2626;
   color: #991b1b;
-  z-index: 6;
+  z-index: 2;
+  opacity: 0.75;
 }
 
 .gcal-deadline-line {
@@ -3540,7 +3541,8 @@ body.glance-mode .shc-row {
   bottom: 0;
   left: 74px;
   right: 2px;
-  z-index: 6;
+  z-index: 2;
+  opacity: 0.75;
 }
 
 .vt-label {
@@ -4522,7 +4524,8 @@ body.glance-mode .shc-row {
   transform: translateX(-1.25px);
   background: #ea4335;
   border-radius: 2px;
-  z-index: 6;
+  z-index: 2;
+  opacity: 0.75;
   pointer-events: none;
   transition: left 0.25s linear;
 }
@@ -5394,7 +5397,8 @@ textarea.task-title-input {
 
 .hcal-pin-tag-wrap {
   position: absolute;
-  z-index: 6;
+  z-index: 2;
+  opacity: 0.75;
   cursor: pointer;
 }
 
@@ -5898,7 +5902,7 @@ body.glance-mode .hcal-pin-tag-wrap.timer-end .hcal-due-tag {
 /* Small live HH:MM label right above the red NOW dot */
 .hcal-now-time {
   position: absolute;
-  top: -24px;
+  top: -32px;
   left: 50%;
   transform: translateX(-50%);
   white-space: nowrap;
