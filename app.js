@@ -16,7 +16,7 @@
   const CMD_CONFIRM_TIMEOUT_SEC = 10;
   const ALL_DONE_TIMEOUT_SEC = 15;
   const NOEL_INITIAL_LISTEN_MS = 4500;
-  const NOEL_FOLLOWUP_LISTEN_MS = 4000;
+  const NOEL_FOLLOWUP_LISTEN_MS = 2000;
   const DYNAMIC_TTS_TIMEOUT_MS = 4500;
 
   const CURATED_TIMEZONES = [
@@ -1640,6 +1640,15 @@
             activeDuckReasons.delete('speaking');
             setFocusMusicDucked(activeDuckReasons.size > 0);
             syncServerVoiceConfig();
+            if (state.suppressNextFollowup) {
+              state.suppressNextFollowup = false;
+            } else {
+              setTimeout(() => {
+                if (state.micMode && state.view === 'focus' && !anyModalOpen() && !state.isSpeaking && state.noelState === 'idle') {
+                  enterNoelActiveListening('followup', false);
+                }
+              }, 120);
+            }
           }
           item.resolve(completedNormally);
         }
@@ -3336,6 +3345,19 @@
     const t = (rawText || '').toLowerCase().trim();
     if (!t) return null;
 
+    // -1. Dismiss follow-up listening immediately
+    if (/^(that'?s it|that is it|nothing else|never ?mind|stop listening|i'?m good|all good)\b/.test(t)) {
+      return 'dismiss_listening';
+    }
+
+    // 0. Flexible task timer / time per flexible task
+    if (
+      /\bflexible\b/.test(t) &&
+      /\b(time|timer|left|remaining|much|long|minutes|hours|each|per)\b/.test(t)
+    ) {
+      return 'flexible_task_time';
+    }
+
     // 1. Unsnooze announcements
     if (/\b(unsnooze|resume announcements|unmute announcements|turn on announcements)\b/.test(t)) {
       return 'unsnooze_all';
@@ -3634,9 +3656,30 @@
   }
 
   function executeParsedVoiceCommand(intent) {
+    if (intent === 'dismiss_listening') {
+      state.suppressNextFollowup = true;
+      resetNoelSession();
+      return;
+    }
     // Instant pre-cached chat / coaching replies (0ms, zero AI call)
     if (intent && typeof intent === 'object' && intent.type === 'instant_chat') {
       announce(intent.reply, { interrupt: true, icon: '💬' });
+      return;
+    }
+
+    if (intent === 'flexible_task_time') {
+      const sched = computeTaskSchedule();
+      const flexItems = sched.items.filter((it) => it.isFlexible && !it.isParallel);
+      if (flexItems.length === 0) {
+        announce('You have no flexible tasks remaining.', { interrupt: true, icon: '⏱️' });
+      } else {
+        const perMin = Math.max(0, Math.round(flexItems[0].allocatedMs / 60000));
+        const count = flexItems.length;
+        announce(
+          `You have ${formatEstMinutes(perMin)} per flexible task across ${count} ${count === 1 ? 'task' : 'tasks'}.`,
+          { interrupt: true, icon: '⏱️' }
+        );
+      }
       return;
     }
 
@@ -9207,6 +9250,13 @@
       elapsedSeconds: Math.min(state.totalSeconds, Math.round(elapsedSec)),
       completedTasks: completed.map((t) => t.title),
       remainingTasks: remaining.map((t) => t.title),
+      mainNote: (() => {
+        const mn = loadMainNote();
+        return (mn && (mn.body || '').trim()) ? { title: mn.title || 'Main Notes', body: mn.body } : null;
+      })(),
+      taskNotes: [...completed, ...remaining]
+        .filter((t) => t && (t.note || '').trim())
+        .map((t) => ({ title: t.title, note: t.note })),
       reflection: state.currentReflectionNotes ? { ...state.currentReflectionNotes } : null,
     };
 
@@ -9268,6 +9318,8 @@
           <button type="button" class="btn btn-ghost btn-xs delete-history-btn">Delete</button>
         </div>
         ${doneChips || remChips ? `<div class="history-tasks-row">${doneChips}${remChips}</div>` : ''}
+        ${item.mainNote && item.mainNote.body ? `<div class="history-note-item"><strong>${escapeHtml(item.mainNote.title || 'Main Notes')}:</strong> ${escapeHtml(item.mainNote.body)}</div>` : ''}
+        ${Array.isArray(item.taskNotes) && item.taskNotes.length ? item.taskNotes.map((tn) => `<div class="history-note-item"><strong>${escapeHtml(tn.title)}:</strong> ${escapeHtml(tn.note)}</div>`).join('') : ''}
         ${notesHtml}
       `;
 
@@ -10307,6 +10359,27 @@
     }
 
     // Barge-in: press Escape while Jerry is speaking to immediately interrupt and listen
+    if (el.noelTranscriptBox) {
+      const triggerDirectSpeak = () => {
+        if (state.view !== 'focus' || anyModalOpen()) return;
+        if (!state.micMode) {
+          state.micMode = true;
+          saveSettings();
+        }
+        if (state.isSpeaking) stopSpeaking({ clearQueue: true });
+        if (state.noelState !== 'idle') return;
+        playSoftChime('listen');
+        enterNoelActiveListening('initial', false);
+      };
+      el.noelTranscriptBox.addEventListener('click', triggerDirectSpeak);
+      el.noelTranscriptBox.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          triggerDirectSpeak();
+        }
+      });
+    }
+
     document.addEventListener('keydown', (e) => {
       const tag = (e.target && e.target.tagName) || '';
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
@@ -12428,27 +12501,6 @@
       el.focusMusicVolumeValue.textContent = `${state.musicVolume}%`;
     }
     if (el.musicPresetList) {
-      el.musicPresetList.querySelectorAll('.music-preset-card').forEach((btn) => {
-        const isSelected = btn.dataset.preset === state.musicPreset;
-        btn.classList.toggle('active', isSelected);
-        btn.setAttribute('aria-pressed', String(isSelected));
-      });
-    }
-  }
-
-  function bindFocusMusicEvents() {
-    if (el.focusMusicBtn && el.focusMusicPopover) {
-      el.focusMusicBtn.addEventListener('click', () => {
-        const willOpen = el.focusMusicPopover.classList.contains('hidden');
-        closeAllPopovers();
-        if (willOpen) {
-          updateFocusMusicUI();
-          el.focusMusicPopover.classList.remove('hidden');
-        }
-      });
-    }
-
-    if (el.closeFocusMusicPopover && el.focusMusicPopover) {
       el.closeFocusMusicPopover.addEventListener('click', () => {
         el.focusMusicPopover.classList.add('hidden');
       });
@@ -12493,6 +12545,7 @@
   loadMainNote();
   populateTimezones();
   bindEvents();
+  connectServerVoiceEvents();
   renderTasks();
   updateLiveClockAndEndTime();
   setInterval(updateLiveClockAndEndTime, 1000);
