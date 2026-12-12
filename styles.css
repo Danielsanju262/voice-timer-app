@@ -939,11 +939,6 @@ h1, h2, h3 {
   flex-shrink: 0;
 }
 
-.task-item.completed .task-order-num {
-  background: var(--success);
-  color: #fff;
-}
-
 .task-checkbox {
   width: 18px;
   height: 18px;

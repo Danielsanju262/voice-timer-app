@@ -5479,7 +5479,7 @@
     const spanMs = Math.max(60000, endMs - startMs);
 
     const pctOf = (ms) => Math.max(0, Math.min(100, ((ms - startMs) / spanMs) * 100));
-    const fmtShort = (ms) => formatTimeInZone(new Date(ms), state.timezone, false).replace(/\s*(AM|PM)$/i, '');
+    const fmtShort = (ms) => formatTimeInZone(new Date(ms), state.timezone, false);
 
     const pinLabels = [
       `<span class="cb-pin-label cb-start-label" style="left: 0%">${escapeHtml(fmtShort(startMs))}</span>`,
@@ -6274,7 +6274,7 @@
     const maxEventEndMs = Math.max(maxSegEndMs, maxGateDueMs);
     const fullSumMs = Math.max(timerMs, maxEventEndMs - sessionStartMs, 1);
     const timerOverByMs = Math.max(0, maxSegEndMs - timerEndMs);
-    const fmtShort = (ms) => formatTimeInZone(new Date(ms), state.timezone, false).replace(/\s*(AM|PM)$/i, '');
+    const fmtShort = (ms) => formatTimeInZone(new Date(ms), state.timezone, false);
 
     const isZoom1h = state.focusCalZoom === '1h' && fullSumMs > 65 * 60000;
     const winStartMs = sessionStartMs;
@@ -6644,7 +6644,12 @@
         } else {
           endMs = Math.max(nowMs, startMs + dur);
         }
-        dur = Math.max(60000, endMs - startMs);
+        if (it.isFlexible) {
+          endMs = nowMs + it.allocatedMs;
+          dur = Math.max(60000, it.allocatedMs);
+        } else {
+          dur = Math.max(60000, endMs - startMs);
+        }
         upcomingCursorMs = endMs;
       } else if (it.isParallel) {
         startMs = (!isClockBased && it.task.startedAtElapsedMs != null)
@@ -6691,10 +6696,10 @@
     const maxSegEndMs = allSegments.reduce((mx, seg) => Math.max(mx, seg.endMs || sessionStartMs), sessionStartMs);
     const maxGateDueMs = (sched.gates || []).reduce((mx, g) => Math.max(mx, g.dueMs || sessionStartMs), sessionStartMs);
     const maxEventEndMs = Math.max(maxSegEndMs, maxGateDueMs);
-    const timerEndMs = isClockBased && state.pinnedEndEpochMs > 0 ? state.pinnedEndEpochMs : sessionStartMs + totalMs;
+    const timerEndMs = isClockBased && state.pinnedEndEpochMs > 0 ? state.pinnedEndEpochMs : nowMs + Math.max(0, totalMs - elapsedMs);
     const fullSumMs = Math.max(totalMs, maxEventEndMs - sessionStartMs, 1);
     const timerOverByMs = Math.max(0, maxSegEndMs - timerEndMs);
-    const fmtShort = (ms) => formatTimeInZone(new Date(ms), state.timezone, false).replace(/\s*(AM|PM)$/i, '');
+    const fmtShort = (ms) => formatTimeInZone(new Date(ms), state.timezone, false);
 
     // Zoom window: 'all' shows full session; '1h' zooms into [now - 5m .. now + 55m]
     const isZoom1h = state.focusCalZoom === '1h' && fullSumMs > 65 * 60000;
@@ -8115,6 +8120,9 @@
       const origIdx = state.tasks.indexOf(task);
       el.liveTaskList.appendChild(buildTaskRowElement(task, origIdx, totalCount, true));
     });
+    if (state.status !== 'idle') {
+      try { updateFocusPaceUI(getCurrentElapsedMs()); } catch (_) { }
+    }
   }
 
   function moveTask(fromIdx, toIdx) {
@@ -8567,6 +8575,8 @@
       }
       state.totalSeconds = remSec;
     }
+    const prevMainNote = loadMainNote();
+    saveMainNote({ title: prevMainNote.title || 'Main Notes', body: '', editedAt: Date.now() });
     const pastDueTask = (state.tasks || []).find((t) => !t.completed && t.dueBy && isDueByInPast(t.dueBy));
     if (pastDueTask) {
       showToast(
@@ -8750,8 +8760,7 @@
       const remMs = state.timedPauseEndMs - curNow;
       if (remMs <= 500) {
         clearTimedPause();
-        saveActiveSessionSnapshot();
-        announce('Break time is up. Let me know when you are ready to continue.', { interrupt: true, icon: '🔔' });
+        resumeTimer();
         return;
       }
       if (el.statusBadge) {
@@ -9174,8 +9183,6 @@
     const isRunning = state.status === 'running';
     const isPaused = state.status === 'paused';
 
-    const pauseSplitWrap = document.getElementById('pauseSplitWrap');
-    if (pauseSplitWrap) pauseSplitWrap.classList.toggle('hidden', !isRunning);
     const tpMenu = document.getElementById('timedPauseMenu');
     if (tpMenu && !isRunning) tpMenu.classList.add('hidden');
     el.pauseTimerBtn.classList.toggle('hidden', !isRunning);
