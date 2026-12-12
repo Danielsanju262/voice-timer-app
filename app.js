@@ -5376,7 +5376,7 @@
       }, 0);
       const gateOpenCount = group.entries.filter((e) => {
         const isPar = Boolean(e.task.isParallelRunner) || (e.idx > 0 && Array.isArray(state.parallelTaskIds) && state.parallelTaskIds.includes(e.task.id));
-        return !isPar && e.isFlexible;
+        return !isPar && e.isFlexible && e.idx !== 0;
       }).length;
       const windowMs = group.targetEndMs !== null ? group.targetEndMs - gateStartMs : 0;
 
@@ -5389,7 +5389,7 @@
       group.entries.forEach((e) => {
         const isParallel = Boolean(e.task.isParallelRunner) || (e.idx > 0 && Array.isArray(state.parallelTaskIds) && state.parallelTaskIds.includes(e.task.id));
         const projectedStartMs = isParallel ? (e.task.startedAtEpochMs || now) : cursorMs;
-        const allocatedMs = e.isFlexible ? gateFlexPerTaskMs : e.remEstMs;
+        const allocatedMs = (e.isFlexible && e.idx !== 0) ? gateFlexPerTaskMs : e.remEstMs;
         if (!isParallel) {
           cursorMs += allocatedMs;
         }
