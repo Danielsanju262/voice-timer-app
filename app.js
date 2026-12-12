@@ -1523,7 +1523,7 @@
       .trim();
   }
 
-  function speakText(text, { interrupt = false, fastFallbackMs = DYNAMIC_TTS_TIMEOUT_MS, onStart = null, expiresAt = 0 } = {}) {
+  function speakText(text, { interrupt = false, fastFallbackMs = DYNAMIC_TTS_TIMEOUT_MS, onStart = null, expiresAt = 0, followup = false } = {}) {
     if (!state.voiceMode || !text) {
       if (typeof onStart === 'function') onStart();
       return Promise.resolve(false);
@@ -1566,6 +1566,7 @@
           resolve,
           expiresAt: idx === 0 ? expiresAt : 0,
           onStart: idx === 0 ? onStart : null,
+          followup: idx === chunks.length - 1 ? Boolean(followup) : false,
         });
         processSpeechQueue();
       });
@@ -1660,7 +1661,7 @@
             syncServerVoiceConfig();
             if (state.suppressNextFollowup) {
               state.suppressNextFollowup = false;
-            } else {
+            } else if (item.followup) {
               setTimeout(() => {
                 if (state.micMode && state.view === 'focus' && !anyModalOpen() && !state.isSpeaking && state.noelState === 'idle') {
                   enterNoelActiveListening('followup', false);
@@ -2203,8 +2204,13 @@
     setSystemAudioDucked(false, 'listening');
     if (state.micMode && state.view === 'focus') {
       setNoelBox('Start with "Hey Jerry"', false);
+      syncServerVoiceConfig();
       if (!anyModalOpen() && !state.osVoiceAvailable && !state.osVoiceActive) {
-        startContinuousWakeListener();
+        setTimeout(() => {
+          if (state.micMode && state.view === 'focus' && state.noelState === 'idle' && !anyModalOpen() && !state.recognitionActive) {
+            startContinuousWakeListener();
+          }
+        }, 180);
       }
     }
   }
@@ -2386,6 +2392,7 @@
         userName: state.userName || 'Danny',
         tasks: activeTasks,
         speaking: Boolean(state.isSpeaking),
+        listening: state.noelState !== 'idle',
       }),
     })
       .then((res) => (res.ok ? res.json() : null))
@@ -2470,8 +2477,8 @@
           state.isSpeaking ||
           anyModalOpen() ||
           state.noelState !== 'idle' ||
-          Date.now() - state.lastWakeTriggeredAt < 3500 ||
-          Date.now() - state.lastVoiceCommandAt < 3500
+          Date.now() - state.lastWakeTriggeredAt < 400 ||
+          Date.now() - state.lastVoiceCommandAt < 400
         ) {
           return;
         }
@@ -2573,7 +2580,15 @@
 
   function startContinuousWakeListener() {
     if (state.noelState !== 'idle' || anyModalOpen() || !state.micMode || state.view !== 'focus') return;
-    if (!state.isSpeaking && Date.now() - state.lastSpeakEndedAt < 850) return;
+    if (!state.isSpeaking && Date.now() - state.lastSpeakEndedAt < 850) {
+      const waitMs = 850 - (Date.now() - state.lastSpeakEndedAt) + 20;
+      setTimeout(() => {
+        if (state.micMode && state.view === 'focus' && state.noelState === 'idle' && !anyModalOpen() && !state.isSpeaking && !state.recognitionActive) {
+          startContinuousWakeListener();
+        }
+      }, waitMs);
+      return;
+    }
 
     const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRec) {
@@ -3723,6 +3738,7 @@
     }
     // Instant pre-cached chat / coaching replies (0ms, zero AI call)
     if (intent && typeof intent === 'object' && intent.type === 'instant_chat') {
+      state.suppressNextFollowup = true;
       announce(intent.reply, { interrupt: true, icon: '💬' });
       return;
     }
@@ -4395,7 +4411,7 @@
     return state.totalMs - nextRemSec * 1000;
   }
 
-  function applyLiveIntervalUpdate(newSeconds) {
+  function applyLiveIntervalUpdate(newSeconds, { speak = true } = {}) {
     if (!newSeconds || newSeconds <= 0) return;
     const elapsedMs = getCurrentElapsedMs();
     state.timeIntervalSeconds = newSeconds;
@@ -4403,10 +4419,14 @@
     setHmsInputs(el.timeIntHoursInput, el.timeIntMinutesInput, el.timeIntSecondsInput, newSeconds);
     setHmsInputs(el.liveTimeIntHours, el.liveTimeIntMinutes, el.liveTimeIntSeconds, newSeconds);
     prefetchUpcomingFocusAnnouncements();
-    announce(`Done! The time announcement interval is now set to ${formatSpokenDuration(newSeconds * 1000)}.`, {
-      interrupt: true,
-      icon: '⏱️',
-    });
+    if (speak) {
+      announce(`Done! The time announcement interval is now set to ${formatSpokenDuration(newSeconds * 1000)}.`, {
+        interrupt: true,
+        icon: '⏱️',
+      });
+    } else {
+      showToast(`Time announcement interval set to ${formatSpokenDuration(newSeconds * 1000)}.`, '⏱️');
+    }
   }
 
   function applyReduceTimer(reduceSeconds) {
@@ -4473,10 +4493,14 @@
     return Math.floor((endCutoff - state.nextTimeAnnounceMs) / stepMs) + 1;
   }
 
-  function applySnoozeCount(requestedCount) {
+  function applySnoozeCount(requestedCount, { speak = true } = {}) {
     const left = getRemainingAnnouncementsCount();
     if (left <= 0) {
-      announce('There are no more scheduled announcements left to snooze.', { interrupt: true, icon: '🔔' });
+      if (speak) {
+        announce('There are no more scheduled announcements left to snooze.', { interrupt: true, icon: '🔔' });
+      } else {
+        showToast('No scheduled announcements left to snooze.', '🔔');
+      }
       return;
     }
     const actual = Math.min(requestedCount, left);
@@ -4485,12 +4509,20 @@
 
     if (actual >= left) {
       const phrase = left === 1 ? 'the last remaining announcement' : `all ${left} remaining announcements`;
-      announce(`Got it, snoozed ${phrase}.`, { interrupt: true, icon: '🔕' });
+      if (speak) {
+        announce(`Got it, snoozed ${phrase}.`, { interrupt: true, icon: '🔕' });
+      } else {
+        showToast(`Snoozed ${phrase}.`, '🔕');
+      }
     } else {
       const remainingAfter = left - actual;
       const skipPhrase = actual === 1 ? 'the next announcement' : `the next ${actual} announcements`;
       const stillPhrase = remainingAfter === 1 ? '1 will still play' : `${remainingAfter} will still play`;
-      announce(`Got it, skipping ${skipPhrase}. ${stillPhrase} after that.`, { interrupt: true, icon: '🔕' });
+      if (speak) {
+        announce(`Got it, skipping ${skipPhrase}. ${stillPhrase} after that.`, { interrupt: true, icon: '🔕' });
+      } else {
+        showToast(`Skipping ${skipPhrase}.`, '🔕');
+      }
     }
   }
 
@@ -4679,7 +4711,7 @@
     state.cmdConfirmRemainingSec = CMD_CONFIRM_TIMEOUT_SEC;
 
     el.cmdConfirmBody.textContent = displayBody;
-    el.cmdConfirmCountdownBadge.textContent = `${CMD_CONFIRM_TIMEOUT_SEC}s left`;
+    if (el.cmdConfirmCountdownBadge) el.cmdConfirmCountdownBadge.textContent = `${CMD_CONFIRM_TIMEOUT_SEC}s left`;
     el.cmdConfirmSecondsText.textContent = String(CMD_CONFIRM_TIMEOUT_SEC);
     el.cmdConfirmTimerFill.style.width = '100%';
     el.cmdConfirmModal.classList.remove('hidden');
@@ -4693,7 +4725,7 @@
         const passedSec = (Date.now() - startEpoch) / 1000;
         const left = Math.max(0, CMD_CONFIRM_TIMEOUT_SEC - passedSec);
         state.cmdConfirmRemainingSec = left;
-        el.cmdConfirmCountdownBadge.textContent = `${Math.ceil(left)}s left`;
+        if (el.cmdConfirmCountdownBadge) el.cmdConfirmCountdownBadge.textContent = `${Math.ceil(left)}s left`;
         el.cmdConfirmSecondsText.textContent = String(Math.ceil(left));
         el.cmdConfirmTimerFill.style.width = `${(left / CMD_CONFIRM_TIMEOUT_SEC) * 100}%`;
         if (left <= 0) resolveCmdConfirm(false, true);
@@ -5376,7 +5408,7 @@
       }, 0);
       const gateOpenCount = group.entries.filter((e) => {
         const isPar = Boolean(e.task.isParallelRunner) || (e.idx > 0 && Array.isArray(state.parallelTaskIds) && state.parallelTaskIds.includes(e.task.id));
-        return !isPar && e.isFlexible && e.idx !== 0;
+        return !isPar && e.isFlexible;
       }).length;
       const windowMs = group.targetEndMs !== null ? group.targetEndMs - gateStartMs : 0;
 
@@ -5389,7 +5421,7 @@
       group.entries.forEach((e) => {
         const isParallel = Boolean(e.task.isParallelRunner) || (e.idx > 0 && Array.isArray(state.parallelTaskIds) && state.parallelTaskIds.includes(e.task.id));
         const projectedStartMs = isParallel ? (e.task.startedAtEpochMs || now) : cursorMs;
-        const allocatedMs = (e.isFlexible && e.idx !== 0) ? gateFlexPerTaskMs : e.remEstMs;
+        const allocatedMs = e.isFlexible ? gateFlexPerTaskMs : e.remEstMs;
         if (!isParallel) {
           cursorMs += allocatedMs;
         }
@@ -10172,7 +10204,7 @@
         return;
       }
       el.intervalsPopover.classList.add('hidden');
-      applyLiveIntervalUpdate(newSec);
+      applyLiveIntervalUpdate(newSec, { speak: false });
     });
 
     let adjustClockFieldWrap = null;
@@ -10270,14 +10302,14 @@
     el.applySnoozeBtn.addEventListener('click', () => {
       const count = Math.max(1, parseInt(el.snoozeCountInput.value, 10) || 1);
       el.intervalsPopover.classList.add('hidden');
-      applySnoozeCount(count);
+      applySnoozeCount(count, { speak: false });
     });
 
     el.unsnoozeAllBtn.addEventListener('click', () => {
       state.snoozedCount = 0;
       updateSnoozeUI();
       el.intervalsPopover.classList.add('hidden');
-      announce('Done! All announcements are unsnoozed.', { interrupt: true, icon: '🔔' });
+      showToast('All announcements unsnoozed.', '🔔');
     });
 
     // Popover 3: Voice Settings
@@ -10383,6 +10415,37 @@
         el.focusMusicPopover.classList.add('hidden');
       }
     });
+
+    if (el.focusMusicBtn && el.focusMusicPopover) {
+      el.focusMusicBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const willShow = el.focusMusicPopover.classList.contains('hidden');
+        closeAllPopovers();
+        if (willShow) {
+          el.focusMusicPopover.classList.remove('hidden');
+          updateFocusMusicUI();
+        }
+      });
+    }
+    if (el.closeFocusMusicPopover && el.focusMusicPopover) {
+      el.closeFocusMusicPopover.addEventListener('click', () => {
+        el.focusMusicPopover.classList.add('hidden');
+      });
+    }
+    if (el.focusMusicToggle) {
+      el.focusMusicToggle.addEventListener('change', () => {
+        state.musicEnabled = el.focusMusicToggle.checked;
+        updateFocusMusicUI();
+        if (state.musicEnabled) {
+          startFocusMusic();
+          const preset = getActiveFocusPreset();
+          showToast(`Focus Music ON: ${preset.name} (${preset.shortLabel}).`, '🎧');
+        } else {
+          stopFocusMusic(false);
+          showToast('Focus Music OFF.', '🎧');
+        }
+      });
+    }
 
     el.userNameInput.addEventListener('input', () => {
       state.userName = el.userNameInput.value.trim();
@@ -12356,35 +12419,31 @@
       // Gentle soft limiter prevents digital clipping/scratching when chords + reverb overlap
       const limiter = ctx.createDynamicsCompressor();
       limiter.threshold.setValueAtTime(-6, now);
-      limiter.knee.setValueAtTime(12, now);
-      limiter.ratio.setValueAtTime(6, now);
-      limiter.attack.setValueAtTime(0.005, now);
-      limiter.release.setValueAtTime(0.15, now);
+
 
       masterGain.connect(duckGain);
       duckGain.connect(pauseGain);
       pauseGain.connect(limiter);
       limiter.connect(ctx.destination);
 
-      // Musical instrument bus -> Warm tone filter -> Dry + Lush Reverb + Stereo Delay
       const musicBus = ctx.createGain();
-      musicBus.gain.setValueAtTime(0.95, now);
-
       const toneFilter = ctx.createBiquadFilter();
       toneFilter.type = 'lowpass';
       toneFilter.frequency.setValueAtTime(preset.brightness * 1.6, now);
-      toneFilter.Q.setValueAtTime(0.5, now);
       musicBus.connect(toneFilter);
+      toneFilter.connect(masterGain);
 
-      // Dry path
-      const dryGain = ctx.createGain();
-      dryGain.gain.setValueAtTime(0.82, now);
-      toneFilter.connect(dryGain);
-      dryGain.connect(masterGain);
-
-      // Lush stereo reverb path (pure smooth ambience, zero echo/delay repetition)
       const convolver = ctx.createConvolver();
-      convolver.buffer = createWarmReverbBuffer(ctx);
+      const irLen = Math.floor(ctx.sampleRate * 2.2);
+      const irBuf = ctx.createBuffer(2, irLen, ctx.sampleRate);
+      for (let ch = 0; ch < 2; ch++) {
+        const data = irBuf.getChannelData(ch);
+        for (let i = 0; i < irLen; i++) {
+          data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / irLen, 2.4);
+        }
+      }
+      convolver.buffer = irBuf;
+
       const reverbGain = ctx.createGain();
       reverbGain.gain.setValueAtTime(preset.reverbMix * 0.78, now);
       toneFilter.connect(convolver);
@@ -12646,26 +12705,6 @@
     }
     if (el.focusMusicVolumeValue) {
       el.focusMusicVolumeValue.textContent = `${state.musicVolume}%`;
-    }
-    if (el.musicPresetList) {
-      el.closeFocusMusicPopover.addEventListener('click', () => {
-        el.focusMusicPopover.classList.add('hidden');
-      });
-    }
-
-    if (el.focusMusicToggle) {
-      el.focusMusicToggle.addEventListener('change', () => {
-        state.musicEnabled = el.focusMusicToggle.checked;
-        updateFocusMusicUI();
-        if (state.musicEnabled) {
-          startFocusMusic();
-          const preset = getActiveFocusPreset();
-          showToast(`Focus Music ON: ${preset.name} (${preset.shortLabel}).`, '🎧');
-        } else {
-          stopFocusMusic(false);
-          showToast('Focus Music OFF.', '🎧');
-        }
-      });
     }
   }
   document.addEventListener('mouseover', (e) => {

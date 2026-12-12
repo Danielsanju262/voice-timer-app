@@ -414,7 +414,7 @@ class WindowsServerAudioPlayer:
             raise RuntimeError("Audio file not found")
 
         is_wav = mp3_path.suffix.lower() == ".wav"
-        use_sd = (is_wav or self._mci is None) and _sd is not None and _np is not None and (
+        use_sd = _sd is not None and _np is not None and (
             (is_wav and _sf is not None) or (not is_wav and _ensure_av() is not None)
         )
         if not use_sd and self._mci is None:
@@ -1322,6 +1322,7 @@ class NeuralWakeEngine:
     def reset_state(self):
         if _np is not None:
             self._pcm_buf = _np.array([], dtype=_np.int16)
+        self._oww_hit_streak = 0
         if self._oww is not None:
             try:
                 self._oww.reset()
@@ -1332,7 +1333,7 @@ class NeuralWakeEngine:
         if _np is None or self.active_engine == "whisper":
             return False
         now = time.time()
-        if now - self._last_wake_ts < 5.0:
+        if now - self._last_wake_ts < 0.5:
             self.reset_state()
             return False
 
@@ -1409,6 +1410,7 @@ class OSVoiceListener:
         self._noise_floor = 0.008
         self._last_transcript = ""
         self._restart_requested = False
+        self._reset_wake_requested = False
         self._wake_window_until = 0.0
         self._neural_wake = NeuralWakeEngine()
 
@@ -1446,6 +1448,12 @@ class OSVoiceListener:
                 if self._speaking and not sp:
                     self._speak_ended_at = time.time()
                 self._speaking = sp
+            if "listening" in kwargs and kwargs["listening"] is not None:
+                if not bool(kwargs["listening"]):
+                    self._wake_window_until = 0.0
+                    if self._last_cmd_key == "":
+                        self._last_cmd_ts = 0.0
+                    self._reset_wake_requested = True
 
         if not self.available:
             return
@@ -1540,6 +1548,7 @@ class OSVoiceListener:
         in_speech = False
         silence_frames = 0
         speech_frames = 0
+        was_in_wake_window = False
         hp_prev_x = 0.0
         hp_prev_y = 0.0
         # 1st-order high-pass filter @ ~85 Hz for 16kHz sample rate
@@ -1607,6 +1616,12 @@ class OSVoiceListener:
                         now_ts = time.time()
                         with self._lock:
                             gated = self._speaking or (now_ts - self._speak_ended_at < 0.85)
+                            reset_req = self._reset_wake_requested
+                            if reset_req:
+                                self._reset_wake_requested = False
+                        if reset_req:
+                            self._neural_wake.reset_state()
+                            was_in_wake_window = False
                         if gated:
                             self._neural_wake.reset_state()
                             preroll.clear()
@@ -1618,19 +1633,25 @@ class OSVoiceListener:
 
                         # Instant neural wake-word check (only when not already in an active post-wake window!)
                         self._neural_wake.maybe_upgrade_to_porcupine()
-                        if now_ts > self._wake_window_until and self._neural_wake.process_float32(frame):
-                            self._wake_window_until = time.time() + 8.0
-                            _play_instant_chime()
-                            SSE_BROKER.publish("wake_only", {
-                                "ts": time.time(),
-                                "engine": self._neural_wake.active_engine,
-                            })
-                            preroll.clear()
-                            utterance_frames.clear()
-                            in_speech = False
-                            silence_frames = 0
-                            speech_frames = 0
-                            continue
+                        if now_ts <= self._wake_window_until:
+                            was_in_wake_window = True
+                        else:
+                            if was_in_wake_window:
+                                was_in_wake_window = False
+                                self._neural_wake.reset_state()
+                            if self._neural_wake.process_float32(frame):
+                                self._wake_window_until = time.time() + 8.0
+                                _play_instant_chime()
+                                SSE_BROKER.publish("wake_only", {
+                                    "ts": time.time(),
+                                    "engine": self._neural_wake.active_engine,
+                                })
+                                preroll.clear()
+                                utterance_frames.clear()
+                                in_speech = False
+                                silence_frames = 0
+                                speech_frames = 0
+                                continue
 
                         # Fast 85Hz high-pass filter to remove desk/AC rumble
                         filtered = _np.empty_like(frame)
@@ -1767,7 +1788,8 @@ class OSVoiceListener:
             dedup_key = f"{after_wake.lower()}"
             now = time.time()
             with self._lock:
-                if dedup_key == self._last_cmd_key and (now - self._last_cmd_ts) < 2.5:
+                dedup_window = 2.5 if dedup_key else 0.6
+                if dedup_key == self._last_cmd_key and (now - self._last_cmd_ts) < dedup_window:
                     return
                 self._last_cmd_key = dedup_key
                 self._last_cmd_ts = now
