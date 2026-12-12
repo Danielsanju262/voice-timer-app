@@ -2875,6 +2875,8 @@
       } else {
         startTimeoutWindow();
       }
+    } else {
+      startTimeoutWindow();
     }
     return startTimeoutWindow;
   }
@@ -2968,9 +2970,11 @@
       return;
     }
 
-    // Tier 2: Brand-new phrasing — play instant soft listening-ack pulse so there is zero dead silence while AI resolves
-    playSoftChime('listen');
-    setNoelBox(`Thinking: "${transcript}"`, true);
+    // Tier 2: Brand-new phrasing — play instant soft listening-ack pulse (skip chime in silent followup)
+    if (stage !== 'followup') {
+      playSoftChime('listen');
+      setNoelBox(`Thinking: "${transcript}"`, true);
+    }
     const aiResult = await queryNoelAIBrain(transcript);
 
     // Support compound multi-action arrays as well as single action responses
@@ -2986,6 +2990,11 @@
     if (validActions.length > 0) {
       state.noelState = 'idle';
       setNoelBox('Start with "Hey Jerry"', false);
+
+      if (stage === 'followup' && (validActions[0].action === 'clarify' || (validActions.length === 1 && validActions[0].action === 'chat'))) {
+        resetNoelSession();
+        return;
+      }
 
       // Smart follow-up clarification: inject inline Ava audio if returned, ask, and automatically listen
       if (validActions[0].action === 'clarify' && aiResult.reply) {
@@ -3024,8 +3033,8 @@
     }
 
     // Neither Tier 1 nor Tier 2 understood it: ask a smart contextual follow-up instead of giving up
-    playSoftChime('error');
     if (stage === 'initial') {
+      playSoftChime('error');
       const smartQ = (aiResult && aiResult.reply) ? aiResult.reply : buildLocalClarifyQuestion(transcript);
       askClarifyAndListen(transcript, smartQ);
     } else {
@@ -3350,6 +3359,28 @@
       return 'dismiss_listening';
     }
 
+    // 0b. Increase / decrease / set pause announcement interval
+    if (/\bpause\b/.test(t) && /\binterval\b/.test(t)) {
+      const durSec = parseSpokenDurationSeconds(t, false);
+      if (/\b(increase|add|longer|more|extend)\b/.test(t)) {
+        return { type: 'adjust_pause_interval', deltaSec: durSec > 0 ? durSec : 60 };
+      }
+      if (/\b(decrease|reduce|shorter|less|subtract|lower)\b/.test(t)) {
+        return { type: 'adjust_pause_interval', deltaSec: -(durSec > 0 ? durSec : 60) };
+      }
+      if (durSec > 0) {
+        return { type: 'set_pause_interval', seconds: durSec };
+      }
+    }
+
+    // 0c. Side / task timer ("set a side timer for 15 minutes")
+    if (/\b(side\s*timer|task\s*timer)\b/.test(t)) {
+      const durSec = parseSpokenDurationSeconds(t, false);
+      if (durSec > 0) {
+        return { type: 'set_side_timer', minutes: Math.max(1, Math.round(durSec / 60)) };
+      }
+    }
+
     // 0. Flexible task timer / time per flexible task
     if (
       /\bflexible\b/.test(t) &&
@@ -3664,6 +3695,36 @@
     // Instant pre-cached chat / coaching replies (0ms, zero AI call)
     if (intent && typeof intent === 'object' && intent.type === 'instant_chat') {
       announce(intent.reply, { interrupt: true, icon: '💬' });
+      return;
+    }
+
+    if (intent && typeof intent === 'object' && (intent.type === 'adjust_pause_interval' || intent.type === 'set_pause_interval')) {
+      const cur = state.pauseAnnounceIntervalSec || 60;
+      const next = intent.type === 'set_pause_interval'
+        ? Math.max(10, Math.min(3600, intent.seconds))
+        : Math.max(10, Math.min(3600, cur + intent.deltaSec));
+      state.pauseAnnounceIntervalSec = next;
+      if (state.status === 'paused' && !state.timedPauseEndMs) {
+        state.nextUntimedPauseAnnounceMs = Date.now() + next * 1000;
+      }
+      saveSettings();
+      const mins = Math.round(next / 60);
+      const label = next < 60 ? `${next} seconds` : `${mins} ${mins === 1 ? 'minute' : 'minutes'}`;
+      announce(`Pause interval set to every ${label}.`, { interrupt: true, icon: '⏸️' });
+      return;
+    }
+
+    if (intent && typeof intent === 'object' && intent.type === 'set_side_timer') {
+      const active = getCurrentActiveTask();
+      if (!active) {
+        announce('There is no active task to set a side timer for.', { interrupt: true, icon: '⏱️' });
+      } else {
+        active.estMinutes = intent.minutes;
+        saveTasks();
+        renderTasks();
+        renderLiveTaskList();
+        announce(`Set ${formatEstMinutes(intent.minutes)} timer for ${active.title}.`, { interrupt: true, icon: '⏱️' });
+      }
       return;
     }
 
@@ -7420,6 +7481,10 @@
         saveTasks();
       }
       active.spentMs = (active.spentMs || 0) + dt;
+      if (!window._lastSpentSaveAt || now - window._lastSpentSaveAt >= 5000) {
+        window._lastSpentSaveAt = now;
+        saveTasks();
+      }
     }
 
     if (modalBusy || state.snoozedCount > 0) return;
@@ -8721,18 +8786,29 @@
       clearInterval(state.pauseTickerHandle);
       state.pauseTickerHandle = null;
     }
-    if (isClockBasedSession()) {
-      state.pauseTickerHandle = setInterval(() => {
-        if (state.status !== 'paused' || !isClockBasedSession()) {
-          clearInterval(state.pauseTickerHandle);
-          state.pauseTickerHandle = null;
-          return;
-        }
+    state.nextUntimedPauseAnnounceMs = Date.now() + Math.max(10000, (state.pauseAnnounceIntervalSec || 60) * 1000);
+    state.pauseTickerHandle = setInterval(() => {
+      if (state.status !== 'paused') {
+        clearInterval(state.pauseTickerHandle);
+        state.pauseTickerHandle = null;
+        return;
+      }
+      if (isClockBasedSession()) {
         _lastFocusTimelineKey = '';
         updateFocusPaceUI(state.elapsedBeforePauseMs);
         syncPipMiniTimer();
-      }, 1000);
-    }
+      }
+      if (!state.timedPauseEndMs && (state.pauseAnnounceIntervalSec || 60) > 0 && Date.now() >= (state.nextUntimedPauseAnnounceMs || 0)) {
+        const stepMs = Math.max(10000, (state.pauseAnnounceIntervalSec || 60) * 1000);
+        const passedSec = Math.round((Date.now() - state.pausedAtEpochMs) / 1000);
+        const mins = Math.round(passedSec / 60);
+        const msg = passedSec < 50
+          ? `${passedSec} seconds of break passed.`
+          : `${mins} ${mins === 1 ? 'minute' : 'minutes'} of break passed.`;
+        announce(msg, { interrupt: false, icon: '⏸️' });
+        state.nextUntimedPauseAnnounceMs = Date.now() + stepMs;
+      }
+    }, 1000);
     stopAudioKeepAlive();
     setFocusMusicPaused(true);
     releaseWakeLock();
@@ -11073,9 +11149,10 @@
     if ('documentPictureInPicture' in window) {
       try {
         pipWin = await window.documentPictureInPicture.requestWindow({
-          width: 340,
-          height: 215,
+          width: 300,
+          height: 175,
         });
+        try { pipWin.resizeTo(300, 175); } catch (_) {}
       } catch (_err) {
         pipWin = null;
       }
@@ -11178,7 +11255,8 @@
           font-variant-numeric: tabular-nums;
         }
 
-        .bar-track { position: relative; height: 5px; background: #f1f3f4; border-radius: 99px; overflow: visible; }
+        .pip-task-seg:hover { background: rgba(251, 188, 4, 0.35) !important; outline: 1.5px solid #f59e0b; z-index: 2; }
+        .bar-track { position: relative; height: 16px; background: #f1f3f4; border-radius: 99px; overflow: visible; }
         .bar-fill { height: 100%; background: #fbbc04; width: 0%; border-radius: 99px; transition: width 0.25s linear, background 0.25s ease; }
         .bar-fill.warn { background: #f59e0b; }
         .bar-fill.danger { background: #dc2626; }
@@ -11270,6 +11348,17 @@
         }
         button.act:hover { background: #f1f3f4; border-color: #dadce0; color: #202124; }
         button.act:active { transform: scale(0.97); }
+        @media (max-height: 215px) {
+          body { padding: 8px 10px; gap: 6px; }
+          .next-line { display: none; }
+          .time { font-size: 22px; }
+          button.act { height: 28px; }
+        }
+        @media (max-width: 280px) {
+          body { padding: 8px; }
+          .time { font-size: 20px; }
+          .task-box { padding: 5px 8px; font-size: 11px; }
+        }
         button.act.primary { flex: 1.4; background: #202124; color: #ffffff; border-color: #202124; box-shadow: 0 1px 2px rgba(0,0,0,0.12); }
         button.act.primary:hover { background: #3c4043; border-color: #3c4043; }
         button.act.mic-on { background: #e8f0fe; color: #1967d2; border-color: #aecbfa; }
@@ -11646,9 +11735,25 @@
           return `<span class="bar-cp-dot ${g.isLate ? 'late' : 'ok'}" style="left:${posPct.toFixed(1)}%" data-ui-tip="${escapeHtml(tip)}" data-due-ms="${g.dueMs}" data-due-base="${escapeHtml(dueBase)}"></span>`;
         })
         .join('');
-      if (cpEl.dataset.cpKey !== dots) {
-        cpEl.dataset.cpKey = dots;
-        cpEl.innerHTML = dots;
+      const remTotal = Math.max(1, state.totalMs - elapsedMs);
+      let segCursor = elapsedMs;
+      const taskSegs = (sched.items || [])
+        .filter((it) => !it.isParallel && it.allocatedMs > 0)
+        .map((it) => {
+          const leftPct = Math.max(0, Math.min(100, (segCursor / state.totalMs) * 100));
+          segCursor += it.allocatedMs;
+          const rightPct = Math.max(leftPct, Math.min(100, (segCursor / state.totalMs) * 100));
+          const wPct = rightPct - leftPct;
+          const mins = Math.max(1, Math.round(it.allocatedMs / 60000));
+          const kind = it.dueBy ? `Deadline ${formatDueByDisplay(it.dueBy)}` : (it.isFlexible ? 'Flexible' : 'Fixed');
+          const tip = `${it.task.title} · ${formatEstMinutes(mins)} (${kind})`;
+          return `<span class="pip-task-seg" style="position:absolute;top:0;bottom:0;left:${leftPct.toFixed(1)}%;width:${wPct.toFixed(1)}%;border-right:2px solid #ffffff;background:rgba(0,0,0,0.06);box-sizing:border-box;pointer-events:auto;" title="${escapeHtml(tip)}" data-ui-tip="${escapeHtml(tip)}"></span>`;
+        })
+        .join('');
+      const combined = taskSegs + dots;
+      if (cpEl.dataset.cpKey !== combined) {
+        cpEl.dataset.cpKey = combined;
+        cpEl.innerHTML = combined;
       }
     }
 
@@ -12546,8 +12651,108 @@
   populateTimezones();
   bindEvents();
   connectServerVoiceEvents();
+  (function initNoteAtMention() {
+    const ta = document.getElementById('taskNoteModalTextarea');
+    if (!ta) return;
+    let menu = document.getElementById('noteAtMentionMenu');
+    if (!menu) {
+      menu = document.createElement('div');
+      menu.id = 'noteAtMentionMenu';
+      menu.className = 'hidden';
+      menu.style.cssText = 'position:fixed;z-index:9999;background:#fff;border:1px solid #dadce0;border-radius:8px;box-shadow:0 4px 14px rgba(0,0,0,0.14);max-height:180px;overflow-y:auto;min-width:200px;padding:4px;';
+      document.body.appendChild(menu);
+    }
+    let activeIdx = 0;
+    const updateHighlight = () => {
+      const btns = menu.querySelectorAll('button');
+      btns.forEach((b, i) => {
+        b.style.background = i === activeIdx ? '#e8f0fe' : 'transparent';
+        if (i === activeIdx) b.scrollIntoView({ block: 'nearest' });
+      });
+    };
+    const hideMenu = () => { menu.classList.add('hidden'); activeIdx = 0; };
+    const insertTask = (title, atIdx, caret) => {
+      const val = ta.value;
+      ta.value = val.slice(0, atIdx) + '@' + title + ' ' + val.slice(caret);
+      const pos = atIdx + title.length + 2;
+      ta.setSelectionRange(pos, pos);
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      hideMenu();
+      ta.focus();
+    };
+    const autoGrow = () => {
+      const prevTop = ta.scrollTop;
+      ta.style.height = 'auto';
+      const maxH = Math.round(window.innerHeight * 0.74);
+      ta.style.height = Math.min(ta.scrollHeight, maxH) + 'px';
+      ta.scrollTop = ta.selectionStart >= ta.value.length - 1 ? ta.scrollHeight : prevTop;
+    };
+    ta.addEventListener('focus', autoGrow);
+    const syncMenu = () => {
+      autoGrow();
+      const caret = ta.selectionStart || 0;
+      const before = ta.value.slice(0, caret);
+      const m = before.match(/(?:^|\s)@([^\s@]*)$/);
+      if (!m) { hideMenu(); return; }
+      const query = m[1].toLowerCase();
+      const atIdx = before.lastIndexOf('@');
+      const tasks = getRemainingTasks().filter((t) => t.title.toLowerCase().includes(query));
+      if (tasks.length === 0) { hideMenu(); return; }
+      menu.innerHTML = '';
+      tasks.slice(0, 8).forEach((t) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = t.title;
+        btn.style.cssText = 'display:block;width:100%;text-align:left;padding:6px 10px;border:none;background:transparent;cursor:pointer;border-radius:6px;font-size:13px;';
+        btn.onmouseenter = () => { btn.style.background = '#f1f3f4'; };
+        btn.onmouseleave = () => { btn.style.background = 'transparent'; };
+        btn.addEventListener('mousedown', (e) => { e.preventDefault(); insertTask(t.title, atIdx, caret); });
+        menu.appendChild(btn);
+      });
+      const rect = ta.getBoundingClientRect();
+      menu.style.left = rect.left + 'px';
+      menu.style.width = Math.min(480, rect.width) + 'px';
+      menu.style.top = Math.min(window.innerHeight - 190, rect.bottom + 6) + 'px';
+      activeIdx = 0;
+      updateHighlight();
+      menu.classList.remove('hidden');
+    };
+    ta.addEventListener('keydown', (e) => {
+      if (menu.classList.contains('hidden')) return;
+      const btns = menu.querySelectorAll('button');
+      if (!btns.length) return;
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        activeIdx = (activeIdx + 1) % btns.length;
+        updateHighlight();
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        activeIdx = (activeIdx - 1 + btns.length) % btns.length;
+        updateHighlight();
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        btns[activeIdx].dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        hideMenu();
+      }
+    });
+    ta.addEventListener('input', syncMenu);
+    ta.addEventListener('click', syncMenu);
+    ta.addEventListener('keyup', (e) => {
+      if (['ArrowDown', 'ArrowUp', 'Enter', 'Escape'].includes(e.key)) return;
+      syncMenu();
+    });
+    ta.addEventListener('blur', () => setTimeout(hideMenu, 150));
+  })();
   renderTasks();
   updateLiveClockAndEndTime();
   setInterval(updateLiveClockAndEndTime, 1000);
+  window.addEventListener('beforeunload', () => {
+    if (state.status === 'running') {
+      saveTasks();
+      saveActiveSessionSnapshot();
+    }
+  });
   restoreActiveSessionIfAny();
 })();
