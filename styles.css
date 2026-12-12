@@ -1223,6 +1223,7 @@ h1, h2, h3 {
 }
 
 .focus-controls {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
