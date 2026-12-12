@@ -6168,11 +6168,15 @@ body.glance-mode .hcal-pin-tag-wrap.timer-end .hcal-due-tag {
   overflow: visible;
 }
 .parallel-tasks-strip {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 3px;
   justify-content: center;
-  margin: 8px 0 10px;
+  padding: 3px;
+  margin: 8px auto 10px;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
 }
 .parallel-pill {
   display: inline-flex;
@@ -6182,23 +6186,24 @@ body.glance-mode .hcal-pin-tag-wrap.timer-end .hcal-due-tag {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid #d0d7de;
-  background: #f6f8fa;
-  color: #1f2328;
+  padding: 5px 11px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: #475569;
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  transition: background 0.15s, border-color 0.15s;
+  transition: background 0.15s, color 0.15s, box-shadow 0.15s;
 }
 .parallel-pill:hover {
-  background: #eef2f6;
+  color: #0f172a;
+  background: rgba(255, 255, 255, 0.55);
 }
 .parallel-pill.is-ann {
-  background: #fff8c5;
-  border-color: #d4a72c;
-  color: #7d4e00;
+  background: #ffffff;
+  color: #0f172a;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1);
 }
 .parallel-pill.is-done {
   text-decoration: line-through;

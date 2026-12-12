@@ -1046,7 +1046,23 @@
       // and never replay an announcement that is within 3s of already having fired
       if (state.timeIntervalSeconds > 0 && state.totalMs > 0) {
         let aligned = computeNextAlignedAnnounceMs(elapsed);
-        const stepMs = state.timeIntervalSeconds * 1000;
+        // Check if any parallel task's own timer just finished (triggers immediately at 00)
+      if (Array.isArray(state.parallelTaskIds) && state.parallelTaskIds.length) {
+        const activeMain = getCurrentActiveTask();
+        const nowCheck = Date.now();
+        state.parallelTaskIds.forEach((pid) => {
+          const pt = state.tasks.find((x) => x.id === pid && !x.completed);
+          if (pt && (!activeMain || pt.id !== activeMain.id) && pt.estMinutes > 0 && pt.startedAtEpochMs > 0 && !pt.parallelDoneAnnounced) {
+            if (nowCheck >= pt.startedAtEpochMs + pt.estMinutes * 60000) {
+              pt.parallelDoneAnnounced = true;
+              saveTasks();
+              announce(`${pt.title}'s ${pt.estMinutes}-minute timer is up.`, { interrupt: true, icon: '🔔' });
+            }
+          }
+        });
+      }
+
+      const stepMs = state.timeIntervalSeconds * 1000;
         if (aligned <= elapsed + 3000 && aligned + stepMs < state.totalMs) {
           aligned += stepMs;
         }
@@ -8445,27 +8461,32 @@
       strip.innerHTML = '';
       return;
     }
+    const activeList = list.filter((t) => !t.completed);
+    if (activeList.length <= 1) {
+      strip.classList.add('hidden');
+      strip.innerHTML = '';
+      strip.dataset.renderKey = '';
+      return;
+    }
     const annId = state.announcementTaskId || (active && active.id);
     strip.classList.remove('hidden');
-    strip.innerHTML = list.map((t) => {
+    const itemsData = activeList.map((t) => {
       const isAnn = t.id === annId && !t.completed;
-      const doneCls = t.completed ? ' is-done' : '';
-      const annCls = isAnn ? ' is-ann' : '';
       const mins = t.startedAtEpochMs ? Math.max(0, Math.round((Date.now() - t.startedAtEpochMs) / 60000)) : 0;
-      let timeBadge = '';
-      if (!t.completed) {
-        if (t.estMinutes > 0) {
-          const diff = t.estMinutes - mins;
-          timeBadge = diff > 0 ? ` <span class="pp-min">${diff}m left</span>` : ` <span class="pp-min" style="color:#cf222e;">+${Math.abs(diff)}m over</span>`;
-        } else if (mins > 0) {
-          timeBadge = ` <span class="pp-min">${mins}m</span>`;
-        }
-      }
-      const icon = isAnn ? '🔊 ' : '';
-      return `<button type="button" class="parallel-pill${annCls}${doneCls}" data-parallel-id="${escapeHtml(t.id)}" title="${isAnn ? 'Receiving announcements' : 'Click to switch announcements to this task'}">${icon}${escapeHtml(t.title)}${timeBadge}</button>`;
+      return { id: t.id, title: t.title, completed: Boolean(t.completed), isAnn, estMinutes: t.estMinutes || 0, mins };
+    });
+    const renderKey = JSON.stringify(itemsData);
+    if (strip.dataset.renderKey === renderKey) return;
+    strip.dataset.renderKey = renderKey;
+    strip.innerHTML = itemsData.map((t) => {
+      const doneCls = t.completed ? ' is-done' : '';
+      const annCls = t.isAnn ? ' is-ann' : '';
+      const icon = t.isAnn ? '🔊 ' : '';
+      return `<button type="button" class="parallel-pill${annCls}${doneCls}" data-parallel-id="${escapeHtml(t.id)}" title="${t.isAnn ? 'Receiving announcements' : 'Click to switch announcements to this task'}">${icon}${escapeHtml(t.title)}</button>`;
     }).join('');
     strip.querySelectorAll('[data-parallel-id]').forEach((btn) => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
         const id = btn.getAttribute('data-parallel-id');
         if (id) setAnnouncementTask(id);
       });
@@ -9133,6 +9154,22 @@
     }
 
     if (!handledInterval && intervalDueNow) {
+      // Check if any parallel task's own timer just finished (triggers immediately at 00)
+      if (Array.isArray(state.parallelTaskIds) && state.parallelTaskIds.length) {
+        const activeMain = getCurrentActiveTask();
+        const nowCheck = Date.now();
+        state.parallelTaskIds.forEach((pid) => {
+          const pt = state.tasks.find((x) => x.id === pid && !x.completed);
+          if (pt && (!activeMain || pt.id !== activeMain.id) && pt.estMinutes > 0 && pt.startedAtEpochMs > 0 && !pt.parallelDoneAnnounced) {
+            if (nowCheck >= pt.startedAtEpochMs + pt.estMinutes * 60000) {
+              pt.parallelDoneAnnounced = true;
+              saveTasks();
+              announce(`${pt.title}'s ${pt.estMinutes}-minute timer is up.`, { interrupt: true, icon: '🔔' });
+            }
+          }
+        });
+      }
+
       const stepMs = state.timeIntervalSeconds * 1000;
       // Guard against stale backlog (e.g., after sleep/tab-freeze): jump forward instead of speaking missed intervals
       if (elapsedMs - state.nextTimeAnnounceMs > 5000 && stepMs > 0) {
@@ -9169,22 +9206,6 @@
 
         state.nextTimeAnnounceMs += stepMs;
 
-        // Check if any parallel task's own timer just finished
-        if (Array.isArray(state.parallelTaskIds) && state.parallelTaskIds.length) {
-          const activeMain = getCurrentActiveTask();
-          const nowCheck = Date.now();
-          state.parallelTaskIds.forEach((pid) => {
-            const pt = state.tasks.find((x) => x.id === pid && !x.completed);
-            if (pt && (!activeMain || pt.id !== activeMain.id) && pt.estMinutes > 0 && pt.startedAtEpochMs > 0 && !pt.parallelDoneAnnounced) {
-              if (nowCheck >= pt.startedAtEpochMs + pt.estMinutes * 60000) {
-                pt.parallelDoneAnnounced = true;
-                saveTasks();
-                announce(`${pt.title}'s ${pt.estMinutes}-minute timer is up.`, { interrupt: true, icon: '🔔' });
-              }
-            }
-          });
-        }
-
         if (state.snoozedCount > 0) {
           state.snoozedCount--;
           updateSnoozeUI();
@@ -9200,13 +9221,15 @@
             if (parEstMs > 0) {
               const parRemMs = parEstMs - parElapsedMs;
               if (parRemMs > 0) {
-                msg = `${annTask.title}: ${formatSpokenDuration(parRemMs)} left.`;
+                const remMins = Math.max(1, Math.round(parRemMs / 60000));
+                msg = `${annTask.title}: ${remMins} ${remMins === 1 ? 'minute' : 'minutes'} left.`;
               } else {
                 const totalMins = Math.max(1, Math.round(parElapsedMs / 60000));
                 msg = `${annTask.title} took ${totalMins} ${totalMins === 1 ? 'minute' : 'minutes'} already.`;
               }
             } else {
-              msg = `${annTask.title}: ${formatSpokenDuration(parElapsedMs)} elapsed.`;
+              const elMins = Math.max(1, Math.round(parElapsedMs / 60000));
+              msg = `${annTask.title}: ${elMins} ${elMins === 1 ? 'minute' : 'minutes'} elapsed.`;
             }
           } else {
             msg = buildTimeAnnouncementMessage(announcedElapsed, milestonePrefix);
@@ -10260,17 +10283,6 @@
         el.voiceSettingsPopover.classList.remove('hidden');
       }
     });
-    const voiceSettingsBtnStep1 = document.getElementById('voiceSettingsBtnStep1');
-    if (voiceSettingsBtnStep1) {
-      voiceSettingsBtnStep1.addEventListener('click', () => {
-        const willOpen = el.voiceSettingsPopover.classList.contains('hidden');
-        closeAllPopovers();
-        if (willOpen) {
-          checkServerAiStatus();
-          el.voiceSettingsPopover.classList.remove('hidden');
-        }
-      });
-    }
     if (el.glanceModeBtn) {
       el.glanceModeBtn.addEventListener('click', toggleGlanceMode);
     }
@@ -10351,8 +10363,7 @@
       if (
         !el.voiceSettingsPopover.classList.contains('hidden') &&
         !el.voiceSettingsPopover.contains(e.target) &&
-        !el.voiceSettingsBtn.contains(e.target) &&
-        !(document.getElementById('voiceSettingsBtnStep1') || { contains: () => false }).contains(e.target)
+        !el.voiceSettingsBtn.contains(e.target)
       ) {
         el.voiceSettingsPopover.classList.add('hidden');
       }
