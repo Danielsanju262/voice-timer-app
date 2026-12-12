@@ -1,0 +1,7 @@
+.env
+__pycache__/
+*.pyc
+
+tts_cache/
+learned_commands.json
+tts_index.json

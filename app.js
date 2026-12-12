@@ -1014,6 +1014,7 @@
           pausedAtEpochMs: state.pausedAtEpochMs,
           timedPauseEndMs: state.timedPauseEndMs,
           timedPauseNextAnnounceMs: state.timedPauseNextAnnounceMs,
+          nextUntimedPauseAnnounceMs: state.nextUntimedPauseAnnounceMs,
           parallelTaskIds: state.parallelTaskIds,
           announcementTaskId: state.announcementTaskId,
         })
@@ -6641,7 +6642,7 @@
     );
   }
 
-  let _lastFocusTimelineKey = '';
+  var _lastFocusTimelineKey = '';
   function renderFocusLiveTimeline(sched, elapsedMs) {
     if (!el.focusProgressSegments || !el.focusTimelineLabels || _isHorizontalCalendarDragging) return;
     const totalMs = state.totalMs || 0;
@@ -8971,37 +8972,6 @@
     announce(`${deltaWord}. ${remSpoken}`, { interrupt: true, icon: '⏸️' });
   }
 
-  function adjustTimedPause(deltaSeconds) {
-    const deltaSec = parseInt(deltaSeconds, 10) || 0;
-    if (!deltaSec) return;
-    if (state.status !== 'paused' || !state.timedPauseEndMs) {
-      if (deltaSec > 0) {
-        applyTimedPause(Math.max(10, deltaSec));
-      } else {
-        announce('No active timed pause to shorten.', { interrupt: true, icon: '⏸️' });
-      }
-      return;
-    }
-    const now = Date.now();
-    const curRemMs = Math.max(0, state.timedPauseEndMs - now);
-    const newRemMs = Math.max(10000, curRemMs + deltaSec * 1000);
-    state.timedPauseEndMs = now + newRemMs;
-    const intervalMs = Math.max(0, (state.pauseAnnounceIntervalSec ?? 60) * 1000);
-    const nextRemMark = intervalMs > 0 && newRemMs > 5000 ? Math.floor((newRemMs - 1000) / intervalMs) * intervalMs : 0;
-    state.timedPauseNextAnnounceMs = nextRemMark >= 5000 ? state.timedPauseEndMs - nextRemMark : 0;
-    if (el.statusBadge) {
-      el.statusBadge.textContent = `Paused · ${formatClock(newRemMs)} left`;
-    }
-    const deltaWord = deltaSec > 0
-      ? `Added ${formatSpokenDuration(deltaSec * 1000)}`
-      : `Reduced by ${formatSpokenDuration(Math.abs(deltaSec) * 1000)}`;
-    const minsLeft = Math.max(1, Math.round(newRemMs / 60000));
-    const remSpoken = newRemMs >= 55000
-      ? `${minsLeft} ${minsLeft === 1 ? 'minute' : 'minutes'} left to end your pause.`
-      : `${Math.max(1, Math.round(newRemMs / 1000))} seconds left to end your pause.`;
-    announce(`${deltaWord}. ${remSpoken}`, { interrupt: true, icon: '⏸️' });
-  }
-
   function resumeTimer() {
     if (state.status !== 'paused') return;
     clearTimedPause();
@@ -9549,7 +9519,7 @@
   function escapeHtml(str) {
     const div = document.createElement('div');
     div.textContent = str;
-    return div.innerHTML;
+    return div.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
   // =========================================================================

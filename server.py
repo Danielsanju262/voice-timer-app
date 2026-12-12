@@ -747,7 +747,6 @@ def synthesize_mp3(text: str, voice: str, rate: str, pitch: str = "+0Hz") -> tup
     safe_voice = voice if voice in ALLOWED_VOICES else DEFAULT_VOICE
     safe_rate = rate if (rate.startswith(("+", "-")) and rate.endswith("%")) else "+0%"
     safe_pitch = _sanitize_pitch(pitch)
-    _record_tts_index(text)
 
     prefer_kokoro = os.environ.get("FOCUSKEEP_TTS_ENGINE", "").strip().lower() == "kokoro"
     cache_key = hashlib.sha256(f"{safe_voice}|{safe_rate}|{safe_pitch}|{text}".encode("utf-8")).hexdigest()
@@ -777,6 +776,7 @@ def synthesize_mp3(text: str, voice: str, rate: str, pitch: str = "+0Hz") -> tup
     source = ""
     last_err = None
 
+    _record_tts_index(text)
     # Optional primary: Kokoro-82M (100% offline local neural TTS)
     if prefer_kokoro:
         try:
@@ -1974,6 +1974,11 @@ def _load_local_env():
 
 
 _load_local_env()
+GROQ_MODEL = os.environ.get("FOCUSKEEP_GROQ_MODEL", GROQ_MODEL)
+GEMINI_MODEL = os.environ.get("FOCUSKEEP_GEMINI_MODEL", GEMINI_MODEL)
+MISTRAL_MODEL = os.environ.get("FOCUSKEEP_MISTRAL_MODEL", MISTRAL_MODEL)
+OLLAMA_URL = os.environ.get("FOCUSKEEP_OLLAMA_URL", OLLAMA_URL).rstrip("/")
+OLLAMA_MODEL = os.environ.get("FOCUSKEEP_OLLAMA_MODEL", OLLAMA_MODEL)
 
 NOEL_SYSTEM_INSTRUCTION = """You are Jerry, a calm, warm, concise, human-sounding voice assistant inside a focus timer web app.
 Never use em dashes, robotic phrasing, or "say yes or no". Keep replies short (1 sentence, natural spoken English).
@@ -2207,14 +2212,7 @@ def understand_hybrid(text: str, context: dict, gemini_key: str = "", mistral_ke
         order.append("groq")
     if has_mistral and not _is_provider_in_cooldown(usage["providers"]["mistral"]):
         order.append("mistral")
-    # If all configured providers were in cooldown, still try them as last resort
-    if not order:
-        if has_gemini:
-            order.append("gemini")
-        if has_groq:
-            order.append("groq")
-        if has_mistral:
-            order.append("mistral")
+    # Skip cooled-down providers instead of stacking ~20-30s of failing timeouts; fall through to local Ollama.
 
     for provider in order:
         try:
@@ -2266,17 +2264,35 @@ class FocusKeepHandler(http.server.SimpleHTTPRequestHandler):
     def log_message(self, format, *args):
         pass
 
+    def _is_local_origin(self):
+        origin = (self.headers.get("Origin") or "").strip()
+        if origin:
+            from urllib.parse import urlsplit
+            host = (urlsplit(origin).hostname or "").lower()
+            if host not in ("127.0.0.1", "localhost"):
+                return False
+        host_hdr = (self.headers.get("Host") or "").split(":")[0].strip().lower()
+        if host_hdr and host_hdr not in ("127.0.0.1", "localhost"):
+            return False
+        return True
+
+    def list_directory(self, path):
+        self.send_error(403, "Directory listing disabled")
+        return None
+
     def do_GET(self):
-        if self.path == "/api/status":
+        from urllib.parse import urlsplit
+        req_path = urlsplit(self.path).path
+        if req_path == "/api/status":
             self._send_json(200, _get_status_payload())
             return
-        if self.path == "/api/learned":
+        if req_path == "/api/learned":
             self._send_json(200, _load_learned())
             return
-        if self.path == "/api/tts/top":
+        if req_path == "/api/tts/top":
             self._send_json(200, {"phrases": _get_top_tts_phrases(40)})
             return
-        if self.path == "/api/voice/devices":
+        if req_path == "/api/voice/devices":
             self._send_json(200, {
                 "available": OS_VOICE_LISTENER.available,
                 "active": OS_VOICE_LISTENER.is_active(),
@@ -2284,8 +2300,16 @@ class FocusKeepHandler(http.server.SimpleHTTPRequestHandler):
                 "devices": list_input_audio_devices(),
             })
             return
-        if self.path == "/api/events":
+        if req_path == "/api/events":
             self._handle_sse_events()
+            return
+        lower_path = req_path.lower()
+        if (
+            lower_path.startswith("/.")
+            or lower_path.endswith((".env", ".py", ".json", ".ps1", ".onnx", ".data", ".bin"))
+            or lower_path.startswith(("/models/", "/wake_words/"))
+        ):
+            self.send_error(403, "Forbidden")
             return
         super().do_GET()
 
@@ -2314,37 +2338,42 @@ class FocusKeepHandler(http.server.SimpleHTTPRequestHandler):
             SSE_BROKER.unsubscribe(q)
 
     def do_POST(self):
-        if self.path == "/api/understand":
+        if not self._is_local_origin():
+            self.send_error(403, "Forbidden")
+            return
+        from urllib.parse import urlsplit
+        req_path = urlsplit(self.path).path
+        if req_path == "/api/understand":
             self._handle_understand()
             return
-        if self.path == "/api/learn":
+        if req_path == "/api/learn":
             self._handle_learn()
             return
-        if self.path == "/api/stt":
+        if req_path == "/api/stt":
             self._handle_stt()
             return
-        if self.path == "/api/tts/prewarm":
+        if req_path == "/api/tts/prewarm":
             self._handle_tts_prewarm()
             return
-        if self.path == "/api/tts/prepare":
+        if req_path == "/api/tts/prepare":
             self._handle_tts_prepare()
             return
-        if self.path == "/api/tts/speak":
+        if req_path == "/api/tts/speak":
             self._handle_tts_speak()
             return
-        if self.path == "/api/tts/stop":
+        if req_path == "/api/tts/stop":
             self._handle_tts_stop()
             return
-        if self.path == "/api/audio/duck":
+        if req_path == "/api/audio/duck":
             self._handle_audio_duck()
             return
-        if self.path == "/api/voice/config":
+        if req_path == "/api/voice/config":
             self._handle_voice_config()
             return
-        if self.path == "/api/system/keepawake":
+        if req_path == "/api/system/keepawake":
             self._handle_keep_awake()
             return
-        if self.path != "/api/tts":
+        if req_path != "/api/tts":
             self.send_error(404, "Not found")
             return
 
