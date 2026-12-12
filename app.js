@@ -8833,6 +8833,12 @@
         return;
       }
       if (isClockBasedSession()) {
+        if (state.pinnedEndEpochMs > 0 && Date.now() >= state.pinnedEndEpochMs) {
+          clearInterval(state.pauseTickerHandle);
+          state.pauseTickerHandle = null;
+          finishTimerSession(false);
+          return;
+        }
         _lastFocusTimelineKey = '';
         updateFocusPaceUI(state.elapsedBeforePauseMs);
         syncPipMiniTimer();
@@ -9081,7 +9087,7 @@
     const elapsedMs = getCurrentElapsedMs();
     const remainingMs = state.totalMs - elapsedMs;
 
-    if (remainingMs <= 0) {
+    if (remainingMs <= 0 || (isClockBasedSession() && state.pinnedEndEpochMs > 0 && Date.now() >= state.pinnedEndEpochMs)) {
       finishTimerSession(false);
       return;
     }
