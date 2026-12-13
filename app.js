@@ -7287,8 +7287,8 @@
           endMs = Math.max(nowMs, startMs + dur);
         }
         if (it.isFlexible) {
-          endMs = nowMs + it.allocatedMs;
-          dur = Math.max(60000, it.allocatedMs);
+          endMs = Math.max(nowMs, startMs + it.allocatedMs);
+          dur = Math.max(0, endMs - startMs);
         } else {
           dur = Math.max(60000, endMs - startMs);
         }
