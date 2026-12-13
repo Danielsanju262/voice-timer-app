@@ -5263,6 +5263,7 @@
   function reopenTask(task) {
     if (!task) return false;
     task.completed = false;
+    task._reopenedManually = true;
     task.completedAt = null;
     task.completedAtEpochMs = null;
     task.completedAtElapsedMs = null;
@@ -5611,7 +5612,8 @@
       const estMs = task.estMinutes ? task.estMinutes * 60000 : 0;
       const spentMs = task.spentMs || 0;
       const remEstMs = estMs > 0 ? Math.max(0, estMs - (idx === 0 ? spentMs : 0)) : 0;
-      const dueMs = task.dueBy ? getDueByEpochMs(task.dueBy, task.dueDate || null) : null;
+      const rawDueMs = task.dueBy ? getDueByEpochMs(task.dueBy, task.dueDate || null) : null;
+      const dueMs = rawDueMs !== null && rawDueMs > now ? rawDueMs : null;
       currentGroup.push({ task, idx, estMs, spentMs, remEstMs, dueMs, isFlexible: estMs === 0 });
       if (dueMs !== null) {
         groups.push({ entries: currentGroup, targetEndMs: dueMs, isDeadlineGate: true, gateTask: task });
@@ -9625,6 +9627,34 @@
     if (remainingMs <= 0 || (isClockBasedSession() && state.pinnedEndEpochMs > 0 && Date.now() >= state.pinnedEndEpochMs)) {
       finishTimerSession(false);
       return;
+    }
+
+    // Auto-complete checkpoints whose deadline time has passed (unless manually reopened for rescheduling)
+    const nowTickMs = Date.now();
+    let autoCompletedAny = false;
+    (state.tasks || []).forEach((t) => {
+      if (!t || t.completed || t.skippedByOr || !t.dueBy || t._reopenedManually) return;
+      const dMs = getDueByEpochMs(t.dueBy, t.dueDate || null);
+      if (dMs !== null && dMs <= nowTickMs) {
+        t.completed = true;
+        t.completedAt = formatClock(elapsedMs);
+        t.completedAtEpochMs = nowTickMs;
+        t.completedAtElapsedMs = elapsedMs;
+        t.isParallelRunner = false;
+        if (Array.isArray(state.parallelTaskIds)) {
+          state.parallelTaskIds = state.parallelTaskIds.filter((id) => id !== t.id);
+        }
+        autoCompletedAny = true;
+      }
+    });
+    if (autoCompletedAny) {
+      saveTasks();
+      saveActiveSessionSnapshot();
+      _lastFocusTimelineKey = '';
+      renderTasks();
+      renderLiveTaskList();
+      renderParallelStrip();
+      updateFocusTaskCard();
     }
 
     const modalBusy = anyModalOpen() || state.noelState !== 'idle';
