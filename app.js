@@ -6618,15 +6618,23 @@
     return { topBandHtml: '', bottomBandHtml: '', linesHtml, occupiedSpans: [] };
   }
 
-  function renderStep2HorizontalCalendar(sched, timerMs) {
-    if (!el.taskPlanClockBar || _isHorizontalCalendarDragging || Date.now() < _hcalUserScrollingUntil) return;
+  var _lastS2CalKey = '';
+  function renderStep2HorizontalCalendar(sched, timerMs, forceRerender = false) {
+    if (!el.taskPlanClockBar || _isHorizontalCalendarDragging || _hcalPointerDown || (!forceRerender && Date.now() < _hcalUserScrollingUntil)) return;
     const items = sched.items || [];
     const gates = sched.gates || [];
     if (!items.length || timerMs <= 0) {
+      _lastS2CalKey = '';
       el.taskPlanClockBar.classList.add('hidden');
       el.taskPlanClockBar.innerHTML = '';
       return;
     }
+    const s2Px = getActiveTimelinePxPerHour(Math.max(timerMs, 60000));
+    const s2Key = `${Math.floor(timerMs / 60000)}|${s2Px}|${state.step2TimelineCollapsed ? 1 : 0}|${items.map((it) => `${it.task.id}:${it.task.title}:${it.task.estMinutes || 0}:${it.task.dueBy || ''}:${it.task.dueDate || ''}`).join(',')}`;
+    if (!forceRerender && s2Key === _lastS2CalKey && el.taskPlanClockBar.querySelector('.hcal-scroll-viewport')) {
+      return;
+    }
+    _lastS2CalKey = s2Key;
 
     const nowMs = Date.now();
     const sessionStartMs = nowMs;
@@ -6729,8 +6737,8 @@
     }
 
     const visibleSegs = allSegments.filter((seg) => seg.endMs > winStartMs && seg.startMs < winEndMs);
-    const rowStepPx = 36;
-    const bodyHeightPx = Math.max(112, visibleSegs.length * rowStepPx + 24);
+    const rowStepPx = 28;
+    const bodyHeightPx = Math.max(120, visibleSegs.length * rowStepPx + 24);
 
     const blocksHtml = visibleSegs
       .map((seg, idx) => {
@@ -6804,13 +6812,14 @@
 
     const prevS2Vp = el.taskPlanClockBar.querySelector('.hcal-scroll-viewport');
     const prevS2Scroll = prevS2Vp ? prevS2Vp.scrollLeft : 0;
+    const prevS2ScrollTop = prevS2Vp ? prevS2Vp.scrollTop : 0;
     el.taskPlanClockBar.innerHTML = `
       <div class="hcal-wrap ${isCollapsed ? 'is-collapsed' : ''}">
         ${collapseHeaderHtml}
         <div class="hcal-collapsible-content">
           <div class="hcal-collapsible-inner">
             ${toolbarHtml}
-            <div class="hcal-scroll-viewport">
+            <div class="hcal-scroll-viewport" style="height:${getSavedTimelineHeightPx()}px">
               <div class="hcal-scroll-inner" style="width:${s2InnerWidthPx}px;min-width:100%;">
                 ${pinLayout.topBandHtml}
                 <div class="hcal-axis">${axisTicks.join('')}</div>
@@ -6822,6 +6831,7 @@
                 ${pinLayout.bottomBandHtml}
               </div>
             </div>
+            <div class="hcal-resize-handle" title="Drag up or down to resize timeline height"><span></span></div>
           </div>
         </div>
       </div>
@@ -6831,12 +6841,15 @@
     const newS2Vp = el.taskPlanClockBar.querySelector('.hcal-scroll-viewport');
     if (newS2Vp) {
       newS2Vp.scrollLeft = prevS2Scroll;
+      newS2Vp.scrollTop = prevS2ScrollTop;
+      updateTimelineAutoFitY(newS2Vp);
       attachTimelineSmoothWheelAndZoom(newS2Vp, winSpanMs, (ratio, cursorX) => {
-        renderStep2HorizontalCalendar(sched, timerMs);
+        renderStep2HorizontalCalendar(sched, timerMs, true);
         const vp2 = el.taskPlanClockBar.querySelector('.hcal-scroll-viewport');
         if (vp2) vp2.scrollLeft = Math.max(0, ratio * vp2.scrollWidth - cursorX);
       });
     }
+    wireTimelineHeightResizer(el.taskPlanClockBar);
     wireHorizontalCalendarCollapseToggle(el.taskPlanClockBar);
     wireHorizontalCalendarDragReorder(el.taskPlanClockBar);
   }
@@ -6924,7 +6937,9 @@
   var _lastFocusTimelineKey = '';
   var _focusTimelineFollowNow = true;
   var _focusTimelineSavedScrollLeft = 0;
+  var _focusTimelineSavedScrollTop = 0;
   var _hcalUserScrollingUntil = 0;
+  var _hcalPointerDown = false;
 
   function getDefaultTimelinePxPerHour(winSpanMs) {
     const hrs = winSpanMs / 3600000;
@@ -6956,6 +6971,41 @@
     return 180;
   }
 
+  function getSavedTimelineHeightPx() {
+    try {
+      const h = parseInt(localStorage.getItem('focuskeep_timeline_height_px') || '0', 10);
+      if (h >= 120 && h <= 650) return h;
+    } catch (_) { }
+    return 260;
+  }
+
+  function wireTimelineHeightResizer(containerEl) {
+    if (!containerEl) return;
+    const handle = containerEl.querySelector('.hcal-resize-handle');
+    const vp = containerEl.querySelector('.hcal-scroll-viewport');
+    if (!handle || !vp || handle._bound) return;
+    handle._bound = true;
+    handle.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      const startY = e.clientY;
+      const startH = vp.getBoundingClientRect().height;
+      const onMove = (ev) => {
+        const nextH = Math.max(120, Math.min(650, Math.round(startH + (ev.clientY - startY))));
+        vp.style.height = `${nextH}px`;
+      };
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        const finalH = Math.max(120, Math.min(650, Math.round(vp.getBoundingClientRect().height)));
+        try { localStorage.setItem('focuskeep_timeline_height_px', String(finalH)); } catch (_) { }
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    });
+  }
+
+  function updateTimelineAutoFitY() { /* disabled: manual resize handle active */ }
+
   function attachTimelineSmoothWheelAndZoom(vp, winSpanMs, rerenderFn) {
     if (!vp || vp._hcalWheelBound) return;
     vp._hcalWheelBound = true;
@@ -6971,8 +7021,27 @@
       vp.scrollLeft += diff * 0.24;
       animId = requestAnimationFrame(stepScroll);
     };
+    let fitRaf = null;
+    vp.addEventListener('pointerdown', () => {
+      _hcalPointerDown = true;
+      _hcalUserScrollingUntil = Date.now() + 1200;
+      const onUp = () => {
+        _hcalPointerDown = false;
+        _hcalUserScrollingUntil = Date.now() + 800;
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+      };
+      window.addEventListener('pointerup', onUp, { once: true });
+      window.addEventListener('pointercancel', onUp, { once: true });
+    }, { passive: true });
     vp.addEventListener('scroll', () => {
-      _hcalUserScrollingUntil = Date.now() + 500;
+      _hcalUserScrollingUntil = Date.now() + 1200;
+      if (!fitRaf) {
+        fitRaf = requestAnimationFrame(() => {
+          fitRaf = null;
+          updateTimelineAutoFitY(vp);
+        });
+      }
     }, { passive: true });
     vp.addEventListener('wheel', (e) => {
       if (e.ctrlKey) {
@@ -7004,7 +7073,7 @@
   }
 
   function renderFocusLiveTimeline(sched, elapsedMs) {
-    if (!el.focusProgressSegments || !el.focusTimelineLabels || _isHorizontalCalendarDragging || Date.now() < _hcalUserScrollingUntil) return;
+    if (!el.focusProgressSegments || !el.focusTimelineLabels || _isHorizontalCalendarDragging || _hcalPointerDown || Date.now() < _hcalUserScrollingUntil) return;
     const totalMs = state.totalMs || 0;
     const allTasks = state.tasks || [];
     const trackEl = el.focusProgressSegments.parentElement;
@@ -7436,7 +7505,7 @@
               ${toolbarHtml}
               <button type="button" id="hcalFollowNowBtn" class="hcal-follow-now-btn ${_focusTimelineFollowNow ? 'hidden' : ''}" title="Jump back to live red line & follow">◉ Now</button>
             </div>
-            <div class="hcal-scroll-viewport">
+            <div class="hcal-scroll-viewport" style="height:${getSavedTimelineHeightPx()}px">
               <div class="hcal-scroll-inner" style="width:${fInnerWidthPx}px;min-width:100%;">
                 ${focusPinLayout.topBandHtml}
                 <div class="hcal-axis">${axisTicks.join('')}</div>
@@ -7453,6 +7522,7 @@
                 ${focusPinLayout.bottomBandHtml}
               </div>
             </div>
+            <div class="hcal-resize-handle" title="Drag up or down to resize timeline height"><span></span></div>
           </div>
         </div>
       </div>
@@ -7473,15 +7543,25 @@
       } else {
         fVp.scrollLeft = _focusTimelineSavedScrollLeft;
       }
+      fVp.scrollTop = _focusTimelineSavedScrollTop;
+      updateTimelineAutoFitY(fVp);
       requestAnimationFrame(() => { programmaticScroll = false; });
-      fVp.addEventListener('scroll', () => {
-        _focusTimelineSavedScrollLeft = fVp.scrollLeft;
-        if (programmaticScroll) return;
-        const dist = Math.abs(fVp.scrollLeft - targetNowScroll());
-        if (dist > 24 && _focusTimelineFollowNow) {
+      const markManualScroll = () => {
+        if (_focusTimelineFollowNow) {
           _focusTimelineFollowNow = false;
           if (fNowBtn) fNowBtn.classList.remove('hidden');
         }
+      };
+      fVp.addEventListener('wheel', (e) => {
+        if (!e.ctrlKey) markManualScroll();
+      }, { passive: true });
+      fVp.addEventListener('pointerdown', markManualScroll, { passive: true });
+      fVp.addEventListener('scroll', () => {
+        _focusTimelineSavedScrollLeft = fVp.scrollLeft;
+        _focusTimelineSavedScrollTop = fVp.scrollTop;
+        if (programmaticScroll) return;
+        const dist = Math.abs(fVp.scrollLeft - targetNowScroll());
+        if (dist > 8) markManualScroll();
       }, { passive: true });
       attachTimelineSmoothWheelAndZoom(fVp, winSpanMs, (ratio, cursorX) => {
         renderFocusLiveTimeline(sched, elapsedMs);
@@ -7502,6 +7582,7 @@
       }
     }
 
+    wireTimelineHeightResizer(el.focusTimelineLabels);
     wireHorizontalCalendarCollapseToggle(el.focusTimelineLabels);
     wireHorizontalCalendarDragReorder(el.focusTimelineLabels);
 

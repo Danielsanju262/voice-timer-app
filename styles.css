@@ -6577,3 +6577,40 @@ button:disabled,
   max-width: 100% !important;
   width: 100% !important;
 }
+
+/* TradingView-style smooth vertical auto-fit & compact bars */
+.hcal-body {
+  overflow: hidden;
+}
+.hcal-events-layer {
+  will-change: transform;
+}
+.hcal-event {
+  height: 20px !important;
+}
+
+/* Manual vertical scroll & drag-to-resize handle for timeline */
+.hcal-scroll-viewport {
+  overflow-x: auto !important;
+  overflow-y: auto !important;
+}
+.hcal-resize-handle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 12px;
+  cursor: ns-resize;
+  user-select: none;
+  margin-top: 2px;
+}
+.hcal-resize-handle span {
+  width: 36px;
+  height: 4px;
+  border-radius: 999px;
+  background: #cbd5e1;
+  transition: background 0.15s ease, width 0.15s ease;
+}
+.hcal-resize-handle:hover span {
+  background: #94a3b8;
+  width: 52px;
+}
