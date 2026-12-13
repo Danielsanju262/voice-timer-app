@@ -7218,15 +7218,18 @@
       const rawStartMs = hasOwnStart
         ? ((!isClockBased && t.startedAtElapsedMs != null) ? sessionStartMs + t.startedAtElapsedMs : t.startedAtEpochMs)
         : lastDoneEndMs;
-      const startMs = isParallelDone
-        ? Math.max(sessionStartMs, rawStartMs)
-        : Math.max(sessionStartMs, rawStartMs, lastDoneEndMs);
       const rawEndMs = (!isClockBased && t.completedAtElapsedMs != null)
         ? sessionStartMs + t.completedAtElapsedMs
-        : (!isClockBased && t.completedAt < startMs + 30000 && t.spentMs > 30000)
-          ? startMs + t.spentMs
+        : (!isClockBased && t.completedAt < rawStartMs + 30000 && t.spentMs > 30000)
+          ? rawStartMs + t.spentMs
           : (t.completedAtEpochMs || t.completedAt);
-      const endMs = Math.max(startMs + 1000, rawEndMs);
+      const startMs = isParallelDone
+        ? Math.max(sessionStartMs, rawStartMs)
+        : lastDoneEndMs;
+      const rawDur = Math.max(1000, rawEndMs - rawStartMs);
+      const endMs = isParallelDone
+        ? Math.max(startMs + 1000, rawEndMs)
+        : startMs + rawDur;
       const dur = Math.max(1000, endMs - startMs);
       if (!isParallelDone) lastDoneEndMs = Math.max(lastDoneEndMs, endMs);
       const estMs = t.estMinutes ? t.estMinutes * 60000 : 0;
