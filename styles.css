@@ -2242,6 +2242,10 @@ body.glance-mode .btn-ghost {
    ========================================================================== */
 .popover-music {
   width: 370px;
+  max-width: calc(100vw - 24px);
+  max-height: none;
+  overflow: hidden;
+  box-sizing: border-box;
 }
 
 .music-master-toggle {
@@ -6698,4 +6702,36 @@ button:disabled,
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+/* Force-remove any scrollbars on Focus Music popover */
+#focusMusicPopover {
+  width: 440px !important;
+  max-width: calc(100vw - 24px) !important;
+  max-height: none !important;
+  overflow: hidden !important;
+  overflow-x: hidden !important;
+  overflow-y: hidden !important;
+}
+#focusMusicPopover * {
+  overflow-x: hidden !important;
+}
+#focusMusicPopover::-webkit-scrollbar,
+#focusMusicPopover *::-webkit-scrollbar {
+  display: none !important;
+}
+
+/* Remove horizontal scrollbars and ensure enough width across all dropdown popovers */
+.popover {
+  width: 380px;
+  max-width: calc(100vw - 24px);
+  box-sizing: border-box;
+  overflow-x: hidden !important;
+}
+.popover-wide {
+  width: 460px;
+}
+.popover * {
+  box-sizing: border-box;
+  overflow-x: hidden !important;
 }

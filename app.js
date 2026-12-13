@@ -2342,7 +2342,7 @@
     } catch (_) {}
   }
 
-  function announce(message, { speak = true, interrupt = false, icon = '🔔', notify = true, maxDelayMs = 0 } = {}) {
+  function announce(message, { speak = true, interrupt = false, icon = '🔔', notify = true, maxDelayMs = 0, followup = true } = {}) {
     const normMsg = message ? String(message).trim() : '';
     if (!interrupt && normMsg && hasAnnouncedInSession(normMsg)) {
       return Promise.resolve(false);
@@ -2370,7 +2370,7 @@
         showVisuals();
       };
       const expiresAt = maxDelayMs > 0 ? Date.now() + maxDelayMs : 0;
-      return speakText(message, { interrupt, onStart: syncShow, expiresAt });
+      return speakText(message, { interrupt, onStart: syncShow, expiresAt, followup });
     }
 
     showVisuals();
@@ -10002,8 +10002,18 @@
       state.status === 'running' && isClockBasedSession() && state.pinnedEndEpochMs > 0
         ? Math.max(0, state.pinnedEndEpochMs - nowMsLive)
         : Math.max(0, state.totalMs - elapsedMs);
-    const pct = state.totalMs > 0 ? Math.min(100, Math.round((elapsedMs / state.totalMs) * 100)) : 0;
-    const remStr = formatClock(remainingMs);
+    const nextGate =
+      state.timerDisplayMode === 'checkpoint'
+        ? (computeTaskSchedule().gates || [])
+            .filter((g) => g && g.dueMs && g.dueMs > nowMsLive)
+            .sort((a, b) => a.dueMs - b.dueMs)[0]
+        : null;
+    const pct = nextGate
+      ? Math.min(100, Math.max(0, Math.round((elapsedMs / Math.max(1, nextGate.dueMs - (nowMsLive - elapsedMs))) * 100)))
+      : state.totalMs > 0
+        ? Math.min(100, Math.round((elapsedMs / state.totalMs) * 100))
+        : 0;
+    const remStr = nextGate ? formatClock(nextGate.dueMs - nowMsLive) : formatClock(remainingMs);
 
     el.remainingDisplay.textContent = remStr;
     el.elapsedDisplay.textContent = formatClockFloor(elapsedMs);
@@ -11233,6 +11243,28 @@
       });
     }
 
+    const musicPresetListEl = document.getElementById('musicPresetList');
+    if (musicPresetListEl) {
+      musicPresetListEl.addEventListener('click', (e) => {
+        const card = e.target && e.target.closest ? e.target.closest('.music-preset-card[data-preset]') : null;
+        if (!card) return;
+        const presetKey = card.getAttribute('data-preset');
+        if (!presetKey) return;
+        applyFocusMusicPreset(presetKey);
+      });
+    }
+    if (el.focusMusicVolume) {
+      el.focusMusicVolume.addEventListener('input', () => {
+        const val = Math.max(5, Math.min(100, Number(el.focusMusicVolume.value) || 35));
+        state.musicVolume = val;
+        if (el.focusMusicVolumeValue) el.focusMusicVolumeValue.textContent = `${val}%`;
+        saveSettings();
+        if (focusMusic.isPlaying && focusMusic.ctx && focusMusic.masterGain) {
+          focusMusic.masterGain.gain.setTargetAtTime(musicVolumeToGain(val), focusMusic.ctx.currentTime, 0.06);
+        }
+      });
+    }
+
     el.userNameInput.addEventListener('input', () => {
       state.userName = el.userNameInput.value.trim();
       saveSettings();
@@ -11894,29 +11926,7 @@
         workSpans: [],
       }));
       state.parallelTaskIds = [];
-      state.pendingRemainingTasks = [];
-      state.carriedOverMessage = `All 5 checkpoints confirmed. Your ${state.tasks.length} remaining ${state.tasks.length === 1 ? 'task is' : 'tasks are'
-        } ready for this new timer.`;
-      saveTasks();
-
-      el.reflectionModal.classList.add('hidden');
-      stopSpeaking({ clearQueue: true });
-      resetStep1DurationInputs();
-      setView('step1');
-      showToast('All 5 checkpoints confirmed! Set your new timer duration to continue.', '✅');
-      el.totalMinutesInput.focus();
-      el.totalMinutesInput.select();
     });
-  }
-
-  function updateVoiceModeUI() {
-    el.voiceModeBtn.classList.toggle('active', state.voiceMode);
-    el.voiceModeBtn.setAttribute('aria-pressed', String(state.voiceMode));
-    el.voiceModeLabel.textContent = state.voiceMode ? 'Voice: ON' : 'Voice: OFF';
-  }
-
-  function updateMicModeUI() {
-    el.micModeBtn.classList.toggle('active', state.micMode);
     el.micModeBtn.setAttribute('aria-pressed', String(state.micMode));
     el.micModeLabel.textContent = state.micMode ? 'Mic: ON' : 'Mic: OFF';
   }
@@ -12195,14 +12205,15 @@
         .bar-checkpoints { position: absolute; inset: 0; pointer-events: none; }
         .bar-cp-dot {
           position: absolute;
-          top: 50%;
-          width: 9px;
-          height: 9px;
-          border-radius: 50%;
+          top: -1px;
+          bottom: -1px;
+          width: 4px;
           background: #d97706;
-          border: 1.5px solid #ffffff;
-          box-shadow: 0 1px 3px rgba(0,0,0,0.22);
-          transform: translate(-50%, -50%);
+          transform: translateX(-50%);
+          z-index: 5;
+          pointer-events: auto;
+          cursor: pointer;
+        }
           pointer-events: auto;
           cursor: default;
         }
@@ -12374,6 +12385,15 @@
           window.focus();
           openTaskNoteModal(active.id);
         }
+      });
+    }
+    const pipTimeEl = pipWin.document.getElementById('pipTime');
+    if (pipTimeEl) {
+      pipTimeEl.style.cursor = 'pointer';
+      pipTimeEl.addEventListener('click', () => {
+        state.timerDisplayMode = state.timerDisplayMode === 'checkpoint' ? 'total' : 'checkpoint';
+        syncPipMiniTimer();
+        updateFocusNumbers(getCurrentElapsedMs());
       });
     }
     const pipToggleBtn = pipWin.document.getElementById('pipToggleBtn');
@@ -12640,9 +12660,21 @@
 
     const elapsedMs = getCurrentElapsedMs();
     const remainingMs = Math.max(0, state.totalMs - elapsedMs);
-    const pct = state.totalMs > 0 ? Math.min(100, Math.round((elapsedMs / state.totalMs) * 100)) : 0;
+    let pct = state.totalMs > 0 ? Math.min(100, Math.round((elapsedMs / state.totalMs) * 100)) : 0;
 
-    timeEl.textContent = formatClock(remainingMs);
+    const nowMsForPip = Date.now();
+    const pipSched = computeTaskSchedule();
+    const nextPipGate = (pipSched.gates || [])
+      .filter((g) => g && g.dueMs && g.dueMs > nowMsForPip)
+      .sort((a, b) => a.dueMs - b.dueMs)[0];
+    if (state.timerDisplayMode === 'checkpoint' && nextPipGate) {
+      timeEl.textContent = formatClock(nextPipGate.dueMs - nowMsForPip);
+      const cpTotalMs = Math.max(1, nextPipGate.dueMs - (nowMsForPip - elapsedMs));
+      pct = Math.min(100, Math.max(0, Math.round((elapsedMs / cpTotalMs) * 100)));
+    } else {
+      timeEl.textContent = formatClock(remainingMs);
+    }
+    timeEl.removeAttribute('title');
     const pctEl = doc.getElementById('pipPct');
     if (pctEl) pctEl.textContent = `${pct}%`;
     const barEl = doc.getElementById('pipBar');
@@ -12660,32 +12692,43 @@
     if (cpEl && state.totalMs > 0) {
       const nowMs = Date.now();
       const sessionStartMs = nowMs - elapsedMs;
+      const inCpMode = state.timerDisplayMode === 'checkpoint' && Boolean(nextPipGate);
+      const barSpanMs = inCpMode ? Math.max(1, nextPipGate.dueMs - sessionStartMs) : state.totalMs;
       const gates = (sched.gates || [])
-        .filter((g) => g && g.dueMs && g.dueMs > nowMs)
+        .filter((g) => g && g.dueMs && g.dueMs > nowMs && (!inCpMode || g.dueMs <= nextPipGate.dueMs))
         .sort((a, b) => a.dueMs - b.dueMs);
       const dots = gates
         .map((g) => {
-          const posPct = Math.max(2, Math.min(98, ((g.dueMs - sessionStartMs) / state.totalMs) * 100));
+          const rawPct = ((g.dueMs - sessionStartMs) / barSpanMs) * 100;
+          const posPct = inCpMode ? 100 : Math.max(2, Math.min(98, rawPct));
+          const posStyle = inCpMode ? 'left:100%;transform:translateX(-100%);' : `left:${posPct.toFixed(1)}%;`;
           const dueStr = formatDueByDisplay(g.dueBy);
           const minsLeft = Math.max(1, Math.ceil((g.dueMs - nowMs) / 60000));
           const dueBase = `${dueStr} · ${g.taskTitle}`;
           const tip = `${dueBase} (in ${formatEstMinutes(minsLeft)})`;
-          return `<span class="bar-cp-dot ${g.isLate ? 'late' : 'ok'}" style="left:${posPct.toFixed(1)}%" data-ui-tip="${escapeHtml(tip)}" data-due-ms="${g.dueMs}" data-due-base="${escapeHtml(dueBase)}"></span>`;
+          return `<span class="bar-cp-dot ${g.isLate ? 'late' : 'ok'}" style="${posStyle}" title="${escapeHtml(tip)}" data-ui-tip="${escapeHtml(tip)}" data-due-ms="${g.dueMs}" data-due-base="${escapeHtml(dueBase)}"></span>`;
         })
         .join('');
-      const remTotal = Math.max(1, state.totalMs - elapsedMs);
       let segCursor = elapsedMs;
-      const taskSegs = (sched.items || [])
-        .filter((it) => !it.isParallel && it.allocatedMs > 0)
+      const seqItems = (sched.items || []).filter((it) => !it.isParallel && it.allocatedMs > 0);
+      let visibleItems = seqItems;
+      if (inCpMode && nextPipGate) {
+        const gatePos = seqItems.findIndex((it) => it.task && it.task.id === nextPipGate.taskId);
+        if (gatePos !== -1) {
+          visibleItems = seqItems.slice(0, gatePos + 1);
+        }
+      }
+      const taskSegs = visibleItems
         .map((it) => {
-          const leftPct = Math.max(0, Math.min(100, (segCursor / state.totalMs) * 100));
+          const leftPct = Math.max(0, Math.min(100, (segCursor / barSpanMs) * 100));
           segCursor += it.allocatedMs;
-          const rightPct = Math.max(leftPct, Math.min(100, (segCursor / state.totalMs) * 100));
+          if (leftPct >= 100) return '';
+          const rightPct = Math.max(leftPct, Math.min(100, (segCursor / barSpanMs) * 100));
           const wPct = rightPct - leftPct;
           const mins = Math.max(1, Math.round(it.allocatedMs / 60000));
           const kind = it.dueBy ? `Deadline ${formatDueByDisplay(it.dueBy)}` : (it.isFlexible ? 'Flexible' : 'Fixed');
           const tip = `${it.task.title} · ${formatEstMinutes(mins)} (${kind})`;
-          return `<span class="pip-task-seg" style="position:absolute;top:0;bottom:0;left:${leftPct.toFixed(1)}%;width:${wPct.toFixed(1)}%;border-right:2px solid #ffffff;background:rgba(0,0,0,0.06);box-sizing:border-box;pointer-events:auto;" title="${escapeHtml(tip)}" data-ui-tip="${escapeHtml(tip)}"></span>`;
+          return `<span class="pip-task-seg" style="position:absolute;top:0;bottom:0;left:${leftPct.toFixed(2)}%;width:${wPct.toFixed(2)}%;border-right:1px solid #ffffff;background:rgba(0,0,0,0.06);box-sizing:border-box;pointer-events:auto;" title="${escapeHtml(tip)}" data-ui-tip="${escapeHtml(tip)}"></span>`;
         })
         .join('');
       const combined = taskSegs + dots;
@@ -12854,6 +12897,22 @@
         { root: 43, notes: [50, 55, 59, 64, 66] }, // Gmaj9
         { root: 45, notes: [52, 57, 62, 64, 69] }, // Asus4
       ],
+      melodyScale: [64, 66, 69, 71, 73, 76, 78, 81],
+    },
+    peak_gamma: {
+      id: 'peak_gamma',
+      name: 'Peak Gamma',
+      hz: 40,
+      shortLabel: '40 Hz',
+      bpm: 96,
+      brightness: 2800,
+      pluckBrightness: 3400,
+      reverbMix: 0.30,
+      delayMix: 0.25,
+      binauralMix: 0.045,
+      shimmerModDepth: 0.045,
+      arpDensity: 0.78,
+      melodyDensity: 0.42,
       chords: [
         { root: 40, notes: [52, 59, 62, 66, 67] }, // Em9
         { root: 48, notes: [55, 60, 64, 67, 71] }, // Cmaj7
@@ -12903,7 +12962,7 @@
 
   function musicVolumeToGain(volPercent) {
     const norm = Math.max(0.05, Math.min(1, (volPercent || 35) / 100));
-    return Math.pow(norm, 1.35) * 0.42;
+    return Math.pow(norm, 1.35) * 0.68;
   }
 
   // Generate a warm stereo algorithmic reverb impulse response (no external files)
@@ -13355,7 +13414,11 @@
     const preset = typeof presetOrKey === 'string'
       ? (FOCUS_MUSIC_PRESETS[presetOrKey] || getActiveFocusPreset())
       : (presetOrKey || getActiveFocusPreset());
-    if (!focusMusic.isPlaying || !focusMusic.ctx || !preset) return;
+    if (!preset) return;
+    state.musicPreset = preset.id;
+    saveSettings();
+    updateFocusMusicUI();
+    if (!focusMusic.isPlaying || !focusMusic.ctx) return;
     const now = focusMusic.ctx.currentTime;
     try {
       const chord = preset.chords[0];
@@ -13497,6 +13560,26 @@
     } catch (_) { }
   }
 
+  function updateVoiceModeUI() {
+    if (el.voiceModeBtn) {
+      el.voiceModeBtn.classList.toggle('active', state.voiceMode);
+      el.voiceModeBtn.setAttribute('aria-pressed', String(state.voiceMode));
+    }
+    if (el.voiceModeLabel) {
+      el.voiceModeLabel.textContent = state.voiceMode ? 'Voice: ON' : 'Voice: OFF';
+    }
+  }
+
+  function updateMicModeUI() {
+    if (el.micModeBtn) {
+      el.micModeBtn.classList.toggle('active', state.micMode);
+      el.micModeBtn.setAttribute('aria-pressed', String(state.micMode));
+    }
+    if (el.micModeLabel) {
+      el.micModeLabel.textContent = state.micMode ? 'Mic: ON' : 'Mic: OFF';
+    }
+  }
+
   function updateFocusMusicUI() {
     const preset = getActiveFocusPreset();
     if (el.focusMusicBtn) {
@@ -13522,6 +13605,12 @@
     if (el.focusMusicVolumeValue) {
       el.focusMusicVolumeValue.textContent = `${state.musicVolume}%`;
     }
+    const presetCards = document.querySelectorAll('#musicPresetList .music-preset-card[data-preset]');
+    presetCards.forEach((card) => {
+      const isSelected = card.getAttribute('data-preset') === preset.id;
+      card.classList.toggle('active', isSelected);
+      card.setAttribute('aria-pressed', String(isSelected));
+    });
   }
   document.addEventListener('mouseover', (e) => {
     const target = e.target && e.target.closest ? e.target.closest('[data-hover-key]') : null;
@@ -13538,6 +13627,15 @@
     }
   });
 
+  if (el.remainingDisplay) {
+    el.remainingDisplay.style.cursor = 'pointer';
+    el.remainingDisplay.removeAttribute('title');
+    el.remainingDisplay.addEventListener('click', () => {
+      state.timerDisplayMode = state.timerDisplayMode === 'checkpoint' ? 'total' : 'checkpoint';
+      updateFocusNumbers(getCurrentElapsedMs());
+      syncPipMiniTimer();
+    });
+  }
   if (el.pipTimerBtn) {
     el.pipTimerBtn.addEventListener('click', openPipMiniTimer);
   }
