@@ -2343,14 +2343,14 @@
   }
 
   function announce(message, { speak = true, interrupt = false, icon = '🔔', notify = true, maxDelayMs = 0 } = {}) {
-    if (!interrupt && message) {
-      const normMsg = String(message).trim();
-      if (hasAnnouncedInSession(normMsg)) {
-        return Promise.resolve(false);
-      }
-      markAnnouncedInSession(normMsg);
+    const normMsg = message ? String(message).trim() : '';
+    if (!interrupt && normMsg && hasAnnouncedInSession(normMsg)) {
+      return Promise.resolve(false);
     }
     const showVisuals = () => {
+      if (!interrupt && normMsg) {
+        markAnnouncedInSession(normMsg);
+      }
       showToast(message, icon);
       if (state.view === 'focus') {
         updateFocusAnnouncement(message);
@@ -7232,6 +7232,13 @@
 
     let expandedFirstOpen = false;
     let upcomingCursorMs = Math.max(sessionStartMs, lastDoneEndMs);
+    const enclosingGateDueByIdx = new Array(sched.items.length).fill(null);
+    let nextGateDue = null;
+    for (let i = sched.items.length - 1; i >= 0; i--) {
+      if (sched.items[i].dueMs !== null) nextGateDue = sched.items[i].dueMs;
+      enclosingGateDueByIdx[i] = nextGateDue;
+    }
+
     sched.items.forEach((it, idx) => {
       // Clock-only milestone (has Finish By deadline, no Side Time estimate) -> vertical 🚩 line only, no box!
       if (it.dueMs !== null && !it.task.estMinutes) {
@@ -7242,8 +7249,8 @@
       }
       const isActiveTask = !expandedFirstOpen && !it.isParallel;
       let dur = isActiveTask && it.task.estMinutes
-        ? Math.max(60000, it.task.estMinutes * 60000)
-        : Math.max(60000, it.allocatedMs || 0);
+        ? Math.max(0, it.task.estMinutes * 60000)
+        : Math.max(0, it.allocatedMs || 0);
       let startMs;
       let endMs;
       // Active task starts right where the previous task ended (never pushed forward!); only its end expands if NOW passes it or while paused on a clock-based session.
@@ -7283,6 +7290,11 @@
         // Non-active, unstarted tasks start right where the previous task ended and get pushed right as the active task stretches!
         startMs = Math.max(upcomingCursorMs, nowMs);
         endMs = startMs + dur;
+        const gateDueMs = enclosingGateDueByIdx[idx];
+        if (it.isFlexible && gateDueMs !== null && startMs <= gateDueMs && endMs > gateDueMs) {
+          endMs = gateDueMs;
+          dur = Math.max(0, endMs - startMs);
+        }
         upcomingCursorMs = endMs;
       }
       allSegments.push({
@@ -7416,7 +7428,7 @@
         const rawLeft = pctOf(segStart);
         const rawRight = pctOf(segEnd);
         const leftPct = Math.max(0, Math.min(99.5, rawLeft));
-        const effWidth = Math.max(0.4, Math.min(100 - leftPct, rawRight - leftPct));
+        const effWidth = Math.max(0.05, Math.min(100 - leftPct, rawRight - leftPct));
         const rightPct = Math.min(99.5, leftPct + effWidth);
         const mins = Math.max(1, Math.round(seg.ms / 60000));
         const rowTop = visIdx * rowStepPx + 5;
@@ -7958,7 +7970,7 @@
 
               if (spokenMsg) {
                 spokenThisTick = true;
-                announce(spokenMsg, { icon: cls === 'late' ? '⚠️' : '🚩', maxDelayMs: 1500 });
+                announce(spokenMsg, { icon: cls === 'late' ? '⚠️' : '🚩', maxDelayMs: 4000 });
               }
             }
 
@@ -8017,7 +8029,7 @@
   function speakVaried(templates, vars, opts = {}) {
     const raw = pickReply(templates);
     const msg = raw.replace(/\{(\w+)\}/g, (_, k) => (vars[k] !== undefined && vars[k] !== null ? String(vars[k]) : ''));
-    announce(msg, { maxDelayMs: 1500, ...opts });
+    announce(msg, { maxDelayMs: 4000, ...opts });
   }
 
   const CLASH_DOMINO_TEMPLATES = [
@@ -8125,7 +8137,7 @@
       state._notifiedZeroBuf[zeroBufGate.taskId] = true;
       announce(
         `Your safety buffer before ${formatDueByDisplay(zeroBufGate.dueBy)} just hit zero — from here on, any extra minute will make ${zeroBufGate.taskTitle} late.`,
-        { icon: '⚡', maxDelayMs: 1500 }
+        { icon: '⚡', maxDelayMs: 4000 }
       );
       return;
     }
@@ -8138,7 +8150,7 @@
         state._notifiedDoubleDeadline = true;
         announce(
           `Heads up — you have two deadlines back-to-back at ${formatDueByDisplay(g1.dueBy)} and ${formatDueByDisplay(g2.dueBy)}. Wrapping up early will protect both.`,
-          { icon: '🚩', maxDelayMs: 1500 }
+          { icon: '🚩', maxDelayMs: 4000 }
         );
         return;
       }
@@ -8152,7 +8164,7 @@
           it.task.notifiedTravelPrep = true;
           announce(
             `10 minutes until ${it.task.title} at ${formatDueByDisplay(it.task.dueBy)} — good time to save your work and get ready.`,
-            { icon: '🎒', maxDelayMs: 1500 }
+            { icon: '🎒', maxDelayMs: 4000 }
           );
           return;
         }
@@ -8168,7 +8180,7 @@
           it.task.notifiedPointOfNoReturn = true;
           announce(
             `Point of no return: if you don't switch to ${it.task.title} in the next ${formatEstMinutes(Math.max(1, Math.round(slackMs / 60000)))}, it won't fit inside your remaining timer.`,
-            { icon: '🚨', maxDelayMs: 1500 }
+            { icon: '🚨', maxDelayMs: 4000 }
           );
           return;
         }
@@ -8183,7 +8195,7 @@
       t.notifiedBehindTimer = true;
       announce(
         `Heads up, ${t.title} is estimated at ${formatEstMinutes(t.estMinutes)}, and you have ${formatEstMinutes(Math.floor(remTimerMs / 60000))} left on the timer.`,
-        { icon: '⚠️', maxDelayMs: 1500 }
+        { icon: '⚠️', maxDelayMs: 4000 }
       );
       return;
     }
@@ -8194,7 +8206,7 @@
       const leftMin = Math.max(1, Math.round((activeItem.estMs - activeItem.spentMs) / 60000));
       announce(
         `Halfway through your ${formatEstMinutes(t.estMinutes)} block for ${t.title} — ${formatEstMinutes(leftMin)} left on this task.`,
-        { icon: '⏱', maxDelayMs: 1500 }
+        { icon: '⏱', maxDelayMs: 4000 }
       );
       return;
     }
@@ -8234,7 +8246,7 @@
       } else {
         const nextGate = (sched.gates || [])[0];
         const bufStr = nextGate ? ` You still have ${formatEstMinutes(Math.max(0, Math.round(nextGate.bufferMs / 60000)))} of buffer before ${formatDueByDisplay(nextGate.dueBy)}.` : '';
-        announce(`You're 5 minutes over on ${t.title}.${bufStr}`, { icon: '⏱', maxDelayMs: 1500 });
+        announce(`You're 5 minutes over on ${t.title}.${bufStr}`, { icon: '⏱', maxDelayMs: 4000 });
       }
       return;
     }
@@ -8244,7 +8256,7 @@
       t.notifiedOverrun10m = true;
       announce(
         `You're now 10 minutes past your estimate on ${t.title}. Consider capping it at 5 more minutes or switching to your next task.`,
-        { icon: '🛑', maxDelayMs: 1500 }
+        { icon: '🛑', maxDelayMs: 4000 }
       );
       return;
     }
@@ -8255,7 +8267,7 @@
       saveTasks();
       announce(
         `You've been on ${t.title} for 35 minutes with ${sched.items.length - 1} more tasks waiting — still making progress, or ready to switch?`,
-        { icon: '💡', maxDelayMs: 1500 }
+        { icon: '💡', maxDelayMs: 4000 }
       );
       return;
     }
@@ -8265,7 +8277,7 @@
       t.notifiedLastTaskPush = true;
       announce(
         `Last task of the session — ${t.title} has ${formatEstMinutes(t.estMinutes)} and you've got ${formatEstMinutes(Math.floor(remTimerMs / 60000))} on the timer. Easy finish!`,
-        { icon: '🏁', maxDelayMs: 1500 }
+        { icon: '🏁', maxDelayMs: 4000 }
       );
       return;
     }
@@ -8277,7 +8289,7 @@
         t.notifiedDeadlinePassed = true;
         announce(
           `It's ${formatDueByDisplay(t.dueBy)} — your deadline for ${t.title} has arrived.`,
-          { icon: '🚩', maxDelayMs: 1500 }
+          { icon: '🚩', maxDelayMs: 4000 }
         );
         return;
       }
@@ -8285,7 +8297,7 @@
         t.notifiedDeadline5m = true;
         announce(
           `5 minutes left until your ${formatDueByDisplay(t.dueBy)} deadline for ${t.title}.`,
-          { icon: '🚩', maxDelayMs: 1500 }
+          { icon: '🚩', maxDelayMs: 4000 }
         );
         return;
       }
@@ -8294,7 +8306,7 @@
         saveTasks();
         announce(
           `Heads up, ${t.title} is due by ${formatDueByDisplay(t.dueBy)}, ${Math.max(1, Math.round(msLeft / 60000))} minutes from now.`,
-          { icon: '🕒', maxDelayMs: 1500 }
+          { icon: '🕒', maxDelayMs: 4000 }
         );
         return;
       }
@@ -8307,7 +8319,7 @@
       saveTasks();
       announce(
         `Heads up, your flexible task ${squeezedFlex.task.title} is now down to under 5 minutes left.`,
-        { icon: '⚡', maxDelayMs: 1500 }
+        { icon: '⚡', maxDelayMs: 4000 }
       );
     }
   }
@@ -9774,11 +9786,11 @@
           announce(buildTimeAnnouncementMessage(announcedElapsed, 'final_minute'), {
             speak: !modalBusy,
             icon: '🔥',
-            maxDelayMs: 1500,
+            maxDelayMs: 4000,
           });
         }
       } else if (state.snoozedCount === 0) {
-        announce('One minute remaining.', { speak: !modalBusy, icon: '🔥', maxDelayMs: 1500 });
+        announce('One minute remaining.', { speak: !modalBusy, icon: '🔥', maxDelayMs: 4000 });
       }
     } else if (halfwayDue) {
       state.halfwayAnnounced = true;
@@ -9794,11 +9806,11 @@
           announce(buildTimeAnnouncementMessage(announcedElapsed, 'halfway'), {
             speak: !modalBusy,
             icon: '✨',
-            maxDelayMs: 1500,
+            maxDelayMs: 4000,
           });
         }
       } else if (state.snoozedCount === 0) {
-        announce('Halfway through your timer.', { speak: !modalBusy, icon: '✨', maxDelayMs: 1500 });
+        announce('Halfway through your timer.', { speak: !modalBusy, icon: '✨', maxDelayMs: 4000 });
       }
     }
 
@@ -9883,7 +9895,7 @@
           } else {
             msg = buildTimeAnnouncementMessage(announcedElapsed, milestonePrefix);
           }
-          announce(msg, { speak: !modalBusy, icon: '⏱️', maxDelayMs: 1500 });
+          announce(msg, { speak: !modalBusy, icon: '⏱️', maxDelayMs: 4000 });
         }
       }
 
