@@ -2350,9 +2350,9 @@
     } catch (_) {}
   }
 
-  function announce(message, { speak = true, interrupt = false, icon = '🔔', notify = true, maxDelayMs = 0, followup = true } = {}) {
+  function announce(message, { speak = true, interrupt = false, icon = '🔔', notify = true, maxDelayMs = 0, followup = true, skipDedup = false } = {}) {
     const normMsg = message ? String(message).trim() : '';
-    if (!interrupt && normMsg && hasAnnouncedInSession(normMsg)) {
+    if (!interrupt && !skipDedup && normMsg && hasAnnouncedInSession(normMsg)) {
       return Promise.resolve(false);
     }
     const showVisuals = () => {
@@ -9989,7 +9989,7 @@
           } else {
             msg = buildTimeAnnouncementMessage(announcedElapsed, milestonePrefix);
           }
-          announce(msg, { speak: !modalBusy, icon: '⏱️', maxDelayMs: 15000 });
+          announce(msg, { speak: !anyModalOpen(), icon: '⏱️', maxDelayMs: 15000, skipDedup: true });
         }
       }
 
