@@ -4591,8 +4591,10 @@ body.glance-mode .shc-row {
 }
 
 
-/* ==========================================================================
-   Alarm-Style Analog Clock Time Picker
+.focus-task-card {
+  padding: 12px 16px !important;
+  gap: 7px !important;
+}
    ========================================================================== */
 .clock-picker-trigger {
   cursor: pointer;

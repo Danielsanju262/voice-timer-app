@@ -703,14 +703,16 @@
             <span id="focusTaskProgress" class="focus-task-progress"></span>
           </div>
         </div>
-        <div class="focus-task-main">
-          <input id="completeCurrentTaskCheckbox" type="checkbox" class="focus-task-checkbox" title="Mark current task completed" aria-label="Mark current task completed" />
-          <div id="activeTaskName" class="focus-task-title"></div>
+        <div class="focus-task-main" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
+            <input id="completeCurrentTaskCheckbox" type="checkbox" class="focus-task-checkbox" title="Mark current task completed" aria-label="Mark current task completed" />
+            <div id="activeTaskName" class="focus-task-title"></div>
+          </div>
+          <button id="activeTaskNoteBtn" type="button" class="focus-task-note-bar hidden" title="View or edit task note" style="margin:0;flex-shrink:0;">
+            <svg class="mono-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+            <span class="focus-note-label">Add note...</span>
+          </button>
         </div>
-        <button id="activeTaskNoteBtn" type="button" class="focus-task-note-bar hidden" title="View or edit task note">
-          <svg class="mono-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-          <span class="focus-note-label">Add note...</span>
-        </button>
         <div id="focusTaskTimeTracker" class="focus-task-tracker hidden">
           <div class="focus-task-tracker-meta">
             <span id="focusTaskSpentText">0m / 30m</span>
@@ -720,8 +722,8 @@
             <div id="focusTaskTrackerFill" class="focus-task-tracker-fill" style="width: 0%"></div>
           </div>
         </div>
-        <div id="focusPaceBanner" class="focus-pace-banner hidden"></div>
-        <div id="focusDeadlineStrip" class="focus-deadline-strip hidden" aria-label="Upcoming deadlines and live buffers"></div>
+        <div id="focusPaceBanner" class="focus-pace-banner hidden" style="margin-top:4px;"></div>
+        <div id="focusDeadlineStrip" class="focus-deadline-strip hidden" style="display:none !important;" aria-label="Upcoming deadlines and live buffers"></div>
         <div id="focusNextTaskLine" class="focus-next-task hidden"></div>
       </div>
 

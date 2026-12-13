@@ -6948,7 +6948,7 @@
   }
 
   var _lastFocusTimelineKey = '';
-  var _focusTimelineFollowNow = false;
+  var _focusTimelineFollowNow = true;
   var _focusTimelineSavedScrollLeft = (() => {
     try { return Number((JSON.parse(localStorage.getItem('focuskeep_hcal_scroll_focus') || 'null') || {}).left) || 0; } catch (_) { return 0; }
   })();
@@ -7039,21 +7039,36 @@
     vp.addEventListener('scroll', () => {
       _hcalUserScrollingUntil = Date.now() + 1200;
     }, { passive: true });
+    let zoomSettleTimer = null;
     vp.addEventListener('wheel', (e) => {
       if (e.ctrlKey) {
-        _hcalUserScrollingUntil = 0;
+        _hcalUserScrollingUntil = Date.now() + 500;
         e.preventDefault();
         const curPx = getActiveTimelinePxPerHour(winSpanMs);
         const factor = Math.exp(-e.deltaY * 0.0045);
-        const nextPx = Math.max(40, Math.min(480, Math.round(curPx * factor)));
-        if (nextPx === curPx) return;
+        const nextPx = Math.max(40, Math.min(480, curPx * factor));
+        if (Math.abs(nextPx - curPx) < 0.01) return;
         const rect = vp.getBoundingClientRect();
         const cursorX = e.clientX - rect.left;
         const absX = vp.scrollLeft + cursorX;
         const ratio = vp.scrollWidth > 0 ? absX / vp.scrollWidth : 0;
         state.timelinePxPerHour = nextPx;
-        try { localStorage.setItem('focuskeep_timeline_px_per_hr', String(nextPx)); } catch (_) { }
-        if (typeof rerenderFn === 'function') rerenderFn(ratio, cursorX);
+        const inner = vp.querySelector('.hcal-scroll-inner');
+        if (inner) {
+          const newWidthPx = Math.max(vp.clientWidth, Math.round((winSpanMs / 3600000) * nextPx));
+          inner.style.width = `${newWidthPx}px`;
+          vp.scrollLeft = Math.max(0, ratio * newWidthPx - cursorX);
+        }
+        try { localStorage.setItem('focuskeep_timeline_px_per_hr', String(Math.round(nextPx))); } catch (_) { }
+        if (zoomSettleTimer) clearTimeout(zoomSettleTimer);
+        zoomSettleTimer = setTimeout(() => {
+          zoomSettleTimer = null;
+          _hcalUserScrollingUntil = 0;
+          if (typeof rerenderFn === 'function') {
+            const curRatio = vp.scrollWidth > 0 ? (vp.scrollLeft + cursorX) / vp.scrollWidth : ratio;
+            rerenderFn(curRatio, cursorX);
+          }
+        }, 150);
         return;
       }
       _hcalUserScrollingUntil = Date.now() + 1200;
@@ -7520,11 +7535,26 @@
     const fVp = el.focusTimelineLabels.querySelector('.hcal-scroll-viewport');
     const fNowBtn = el.focusTimelineLabels.querySelector('#hcalFollowNowBtn');
     if (fVp) {
-      fVp.scrollLeft = _focusTimelineSavedScrollLeft;
+      let programmaticScroll = true;
+      const maxLeft = Math.max(0, fVp.scrollWidth - fVp.clientWidth);
+      const getFollowLeft = () => Math.max(0, Math.min(maxLeft, (nowPct / 100) * fVp.scrollWidth - fVp.clientWidth * 0.20));
+      if (_focusTimelineFollowNow && maxLeft > 0) {
+        fVp.scrollLeft = getFollowLeft();
+        _focusTimelineSavedScrollLeft = fVp.scrollLeft;
+      } else {
+        fVp.scrollLeft = _focusTimelineSavedScrollLeft;
+      }
       fVp.scrollTop = _focusTimelineSavedScrollTop;
+      requestAnimationFrame(() => { programmaticScroll = false; });
+      const disableFollow = () => { _focusTimelineFollowNow = false; };
+      fVp.addEventListener('wheel', disableFollow, { passive: true });
+      fVp.addEventListener('pointerdown', disableFollow, { passive: true });
       fVp.addEventListener('scroll', () => {
         _focusTimelineSavedScrollLeft = fVp.scrollLeft;
         _focusTimelineSavedScrollTop = fVp.scrollTop;
+        if (!programmaticScroll && _focusTimelineFollowNow && Math.abs(fVp.scrollLeft - getFollowLeft()) > 2) {
+          _focusTimelineFollowNow = false;
+        }
         try {
           localStorage.setItem('focuskeep_hcal_scroll_focus', JSON.stringify({ left: fVp.scrollLeft, top: fVp.scrollTop }));
         } catch (_) { }
@@ -7540,6 +7570,29 @@
       if (fNowBtn) {
         fNowBtn.classList.add('hidden');
       }
+    }
+
+    if (el.statusBadge && !el.statusBadge._nowJumpBound) {
+      el.statusBadge._nowJumpBound = true;
+      el.statusBadge.style.cursor = 'pointer';
+      el.statusBadge.title = 'Jump calendar to live red line';
+      el.statusBadge.addEventListener('click', () => {
+        _focusTimelineFollowNow = true;
+        const vp = el.focusTimelineLabels && el.focusTimelineLabels.querySelector('.hcal-scroll-viewport');
+        const nowLine = vp && vp.querySelector('.hcal-now-line');
+        if (!vp || !nowLine) return;
+        const maxLeft = Math.max(0, vp.scrollWidth - vp.clientWidth);
+        if (maxLeft <= 0) return;
+        const nowX = nowLine.offsetLeft;
+        const targetLeft = Math.max(0, Math.min(maxLeft, nowX - vp.clientWidth * 0.20));
+        if (Math.abs(targetLeft - vp.scrollLeft) < 2) return;
+        _hcalUserScrollingUntil = Date.now() + 1200;
+        _focusTimelineSavedScrollLeft = targetLeft;
+        try {
+          localStorage.setItem('focuskeep_hcal_scroll_focus', JSON.stringify({ left: targetLeft, top: vp.scrollTop }));
+        } catch (_) { }
+        vp.scrollTo({ left: targetLeft, behavior: 'smooth' });
+      });
     }
 
     wireTimelineHeightResizer(el.focusTimelineLabels);
