@@ -1056,6 +1056,21 @@ h1, h2, h3 {
 .status-badge.running {
   background: var(--success-bg);
   color: var(--success);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.status-badge.running::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: liveBlinkDot 1.2s ease-in-out infinite;
+}
+@keyframes liveBlinkDot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.25; transform: scale(0.8); }
 }
 
 .status-badge.paused {
