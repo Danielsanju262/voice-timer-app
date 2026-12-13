@@ -5284,6 +5284,12 @@
     task.completedAtEpochMs = now;
     task.completedAtElapsedMs = elapsed;
 
+    const curIdx = state.tasks.indexOf(task);
+    if (curIdx !== -1) {
+      state.tasks.splice(curIdx, 1);
+      state.tasks.push(task);
+    }
+
     if (state.announcementTaskId === task.id) {
       state.announcementTaskId = getCurrentActiveTask()?.id || null;
     }
@@ -5333,6 +5339,13 @@
     task.completedAtEpochMs = null;
     task.completedAtElapsedMs = null;
     task.isParallelRunner = false;
+    const curIdx = state.tasks.indexOf(task);
+    if (curIdx !== -1) {
+      state.tasks.splice(curIdx, 1);
+      const firstDoneIdx = state.tasks.findIndex((x) => x.completed);
+      if (firstDoneIdx === -1) state.tasks.push(task);
+      else state.tasks.splice(firstDoneIdx, 0, task);
+    }
     if (Array.isArray(state.parallelTaskIds)) {
       state.parallelTaskIds = state.parallelTaskIds.filter((id) => id !== task.id);
     }
@@ -7486,9 +7499,9 @@
         if (!labelInside) {
           if (rightPct > 78) {
             const fromRight = Math.max(1, 100 - leftPct);
-            sideLabelHtml = `<span class="hcal-side-lbl flip-left" data-hover-key="${hKey}" style="right:calc(${fromRight.toFixed(2)}% + 6px)">${undoBtnHtml}<span class="hcal-side-name">${escapeHtml(prefix + fCappedTitle)}</span></span>`;
+            sideLabelHtml = `<span class="hcal-side-lbl flip-left" data-hover-key="${hKey}" style="right:calc(${fromRight.toFixed(2)}% + 4px)">${undoBtnHtml}<span class="hcal-side-name">${escapeHtml(prefix + fCappedTitle)}</span></span>`;
           } else {
-            sideLabelHtml = `<span class="hcal-side-lbl" data-hover-key="${hKey}" style="left:calc(${rightPct.toFixed(2)}% + 6px)"><span class="hcal-side-name">${escapeHtml(prefix + fCappedTitle)}</span>${undoBtnHtml}</span>`;
+            sideLabelHtml = `<span class="hcal-side-lbl" data-hover-key="${hKey}" style="left:calc(${rightPct.toFixed(2)}% + 4px)"><span class="hcal-side-name">${escapeHtml(prefix + fCappedTitle)}</span>${undoBtnHtml}</span>`;
           }
         }
 
@@ -8816,6 +8829,31 @@
     return li;
   }
 
+  function buildCompletedDropdownLi(completedEntries, isLivePopover, totalCount, sched) {
+    const wrapperLi = document.createElement('li');
+    wrapperLi.className = 'completed-tasks-dropdown-item';
+    const details = document.createElement('details');
+    details.className = 'completed-tasks-details';
+    const isExpanded = isLivePopover ? Boolean(state.liveCompletedExpanded) : Boolean(state.step2CompletedExpanded);
+    if (isExpanded) details.open = true;
+    details.addEventListener('toggle', () => {
+      if (isLivePopover) state.liveCompletedExpanded = details.open;
+      else state.step2CompletedExpanded = details.open;
+    });
+    const summary = document.createElement('summary');
+    summary.className = 'completed-tasks-summary';
+    summary.innerHTML = `<span class="completed-chevron" aria-hidden="true">▸</span><span>Completed (${completedEntries.length})</span>`;
+    const subUl = document.createElement('ul');
+    subUl.className = 'task-list completed-tasks-sublist';
+    completedEntries.forEach(({ task, origIdx }) => {
+      subUl.appendChild(buildTaskRowElement(task, origIdx, totalCount, isLivePopover, sched));
+    });
+    details.appendChild(summary);
+    details.appendChild(subUl);
+    wrapperLi.appendChild(details);
+    return wrapperLi;
+  }
+
   function renderTasks() {
     el.taskList.innerHTML = '';
     const completedCount = state.tasks.filter((t) => t.completed).length;
@@ -8827,9 +8865,14 @@
     const sched = computeTaskSchedule();
     const gatesByTaskId = new Map((sched.gates || []).map((g) => [g.taskId, g]));
 
+    const completedEntries = [];
     state.tasks.forEach((task, idx) => {
+      if (task.completed) {
+        completedEntries.push({ task, origIdx: idx });
+        return;
+      }
       el.taskList.appendChild(buildTaskRowElement(task, idx, totalCount, false, sched));
-      const gate = !task.completed ? gatesByTaskId.get(task.id) : null;
+      const gate = gatesByTaskId.get(task.id);
       if (gate) {
         const divider = document.createElement('li');
         divider.className = `checkpoint-divider ${gate.isLate ? 'late' : 'ok'}`;
@@ -8842,6 +8885,9 @@
         el.taskList.appendChild(divider);
       }
     });
+    if (completedEntries.length > 0) {
+      el.taskList.appendChild(buildCompletedDropdownLi(completedEntries, false, totalCount, sched));
+    }
 
     updateFocusTaskCard();
     updateStep2PlanBar();
@@ -8875,10 +8921,18 @@
     el.liveTasksSummary.textContent = `${remCount} remaining of ${totalCount}`;
     el.liveEmptyTasksState.classList.toggle('hidden', totalCount > 0);
 
+    const completedSeqEntries = [];
     seqTasks.forEach((task) => {
       const origIdx = state.tasks.indexOf(task);
+      if (task.completed) {
+        completedSeqEntries.push({ task, origIdx });
+        return;
+      }
       el.liveTaskList.appendChild(buildTaskRowElement(task, origIdx, totalCount, true));
     });
+    if (completedSeqEntries.length > 0) {
+      el.liveTaskList.appendChild(buildCompletedDropdownLi(completedSeqEntries, true, totalCount, null));
+    }
     if (state.status !== 'idle') {
       try { updateFocusPaceUI(getCurrentElapsedMs()); } catch (_) { }
     }
@@ -9738,6 +9792,14 @@
       }
     });
     if (autoCompletedAny) {
+      const remList = state.tasks.filter((x) => !x.completed);
+      const doneList = state.tasks.filter((x) => x.completed);
+      state.tasks = [...remList, ...doneList];
+      const nextActive = getCurrentActiveTask();
+      if (nextActive && !nextActive.isParallelRunner) {
+        if (!nextActive.startedAtEpochMs) nextActive.startedAtEpochMs = nowTickMs;
+        if (nextActive.startedAtElapsedMs == null) nextActive.startedAtElapsedMs = elapsedMs;
+      }
       saveTasks();
       saveActiveSessionSnapshot();
       _lastFocusTimelineKey = '';

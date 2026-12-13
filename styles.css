@@ -6658,3 +6658,44 @@ button:disabled,
   background: #94a3b8;
   width: 52px;
 }
+
+/* Collapsible Completed Tasks Dropdown */
+.completed-tasks-dropdown-item {
+  list-style: none;
+  margin-top: 8px;
+}
+.completed-tasks-details {
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #f8fafc;
+  padding: 6px 8px;
+}
+.completed-tasks-summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  color: #475569;
+  user-select: none;
+  list-style: none;
+  padding: 2px 4px;
+}
+.completed-tasks-summary::-webkit-details-marker {
+  display: none;
+}
+.completed-chevron {
+  display: inline-block;
+  transition: transform 0.15s ease;
+  font-size: 11px;
+}
+.completed-tasks-details[open] .completed-chevron {
+  transform: rotate(90deg);
+}
+.completed-tasks-sublist {
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
