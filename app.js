@@ -7302,8 +7302,26 @@
       } else {
         // Non-active, unstarted tasks start right where the previous task ended and get pushed right as the active task stretches!
         startMs = Math.max(upcomingCursorMs, nowMs);
-        endMs = startMs + dur;
         const gateDueMs = enclosingGateDueByIdx[idx];
+        if (it.isFlexible && gateDueMs !== null && startMs <= gateDueMs) {
+          let remFlexInGate = 0;
+          let remFixedInGate = 0;
+          for (let j = idx; j < sched.items.length; j++) {
+            const jt = sched.items[j];
+            if (jt.dueMs !== null) {
+              if (!jt.isParallel && jt.task.estMinutes) remFixedInGate += Math.max(0, jt.allocatedMs || 0);
+              break;
+            }
+            if (!jt.isParallel) {
+              if (jt.isFlexible) remFlexInGate++;
+              else remFixedInGate += Math.max(0, jt.allocatedMs || 0);
+            }
+          }
+          if (remFlexInGate > 0) {
+            dur = Math.max(0, Math.floor((gateDueMs - startMs - remFixedInGate) / remFlexInGate));
+          }
+        }
+        endMs = startMs + dur;
         if (it.isFlexible && gateDueMs !== null && startMs <= gateDueMs && endMs > gateDueMs) {
           endMs = gateDueMs;
           dur = Math.max(0, endMs - startMs);
