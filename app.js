@@ -9979,15 +9979,12 @@
             if (parEstMs > 0) {
               const parRemMs = parEstMs - parElapsedMs;
               if (parRemMs > 0) {
-                const remMins = Math.max(1, Math.round(parRemMs / 60000));
-                msg = `${annTask.title}: ${remMins} ${remMins === 1 ? 'minute' : 'minutes'} left.`;
+                msg = `${annTask.title}: ${formatJerryDuration(parRemMs)} left.`;
               } else {
-                const totalMins = Math.max(1, Math.round(parElapsedMs / 60000));
-                msg = `${annTask.title} took ${totalMins} ${totalMins === 1 ? 'minute' : 'minutes'} already.`;
+                msg = `${annTask.title} took ${formatJerryDuration(parElapsedMs)} already.`;
               }
             } else {
-              const elMins = Math.max(1, Math.round(parElapsedMs / 60000));
-              msg = `${annTask.title}: ${elMins} ${elMins === 1 ? 'minute' : 'minutes'} elapsed.`;
+              msg = `${annTask.title}: ${formatJerryDuration(parElapsedMs)} elapsed.`;
             }
           } else {
             msg = buildTimeAnnouncementMessage(announcedElapsed, milestonePrefix);
