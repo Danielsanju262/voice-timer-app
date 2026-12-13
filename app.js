@@ -333,7 +333,6 @@
     planViewCalBtn: document.getElementById('planViewCalBtn'),
     scheduleHoverCard: document.getElementById('scheduleHoverCard'),
     step2TimelineBar: document.getElementById('step2TimelineBar'),
-    sortByDeadlineBtn: document.getElementById('sortByDeadlineBtn'),
     matchTimerToTasksBtn: document.getElementById('matchTimerToTasksBtn'),
     taskList: document.getElementById('taskList'),
     taskCountMeta: document.getElementById('taskCountMeta'),
@@ -6620,7 +6619,7 @@
   }
 
   function renderStep2HorizontalCalendar(sched, timerMs) {
-    if (!el.taskPlanClockBar || _isHorizontalCalendarDragging) return;
+    if (!el.taskPlanClockBar || _isHorizontalCalendarDragging || Date.now() < _hcalUserScrollingUntil) return;
     const items = sched.items || [];
     const gates = sched.gates || [];
     if (!items.length || timerMs <= 0) {
@@ -6636,10 +6635,6 @@
     let cursorMs = sessionStartMs;
 
     items.forEach((it, idx) => {
-      // Clock-only deadline task (Finish by set, no Side time): shown as dashed 🚩 line + name only, no box row!
-      if (it.dueMs !== null && !it.task.estMinutes) {
-        return;
-      }
       const rawAllocMs = Math.max(0, it.allocatedMs || 0);
       const dur = rawAllocMs > 0 ? Math.max(60000, rawAllocMs) : 0;
       const startMs = cursorMs;
@@ -6676,20 +6671,10 @@
     const winSpanMs = Math.max(60000, winEndMs - winStartMs);
     const pctOf = (ms) => Math.max(0, Math.min(100, ((ms - winStartMs) / winSpanMs) * 100));
 
-    // Collision-Free Horizontal Clock Axis Ticks (matches running timer view; enforces >=12% gap so labels NEVER squish)
-    const tickStepMin = isZoom1h
-      ? 15
-      : winSpanMs > 720 * 60000
-        ? 180
-        : winSpanMs > 360 * 60000
-          ? 120
-          : winSpanMs > 180 * 60000
-            ? 60
-            : winSpanMs > 65 * 60000
-              ? 30
-              : winSpanMs > 20 * 60000
-                ? 15
-                : 5;
+    // Dynamic Scale (persisted pinch-to-zoom or smart default based on timer span)
+    const s2PxPerHour = getActiveTimelinePxPerHour(winSpanMs);
+    const s2InnerWidthPx = Math.max(0, Math.round((winSpanMs / 3600000) * s2PxPerHour));
+    const tickStepMin = getTimelineTickStepMin(s2PxPerHour);
     const tickStepMs = tickStepMin * 60000;
 
     // Deadline pins + Timer End pin (same lane layout as running timer horizontal calendar)
@@ -6728,15 +6713,17 @@
       `<span class="hcal-tick-lbl edge-right" style="right:0%">${escapeHtml(fmtShort(winEndMs))}</span>`,
     ];
     const gridLines = [];
-    let lastTickPct = 0;
+    const effectiveW = Math.max(s2InnerWidthPx, 600);
+    let lastTickPx = 0;
     const firstTick = Math.ceil(winStartMs / tickStepMs) * tickStepMs;
     for (let t = firstTick; t < winEndMs - tickStepMs * 0.25; t += tickStepMs) {
       const pct = pctOf(t);
-      if (pct >= 11 && pct <= 89) {
+      const px = (pct / 100) * effectiveW;
+      if (px >= 64 && px <= effectiveW - 64) {
         gridLines.push(`<span class="hcal-grid-line" style="left:${pct.toFixed(2)}%"></span>`);
-        if (pct - lastTickPct >= 12) {
+        if (px - lastTickPx >= 72) {
           axisTicks.push(`<span class="hcal-tick-lbl" style="left:${pct.toFixed(2)}%">${escapeHtml(fmtShort(t))}</span>`);
-          lastTickPct = pct;
+          lastTickPx = px;
         }
       }
     }
@@ -6750,7 +6737,7 @@
         const clampedStart = Math.max(winStartMs, seg.startMs);
         const clampedEnd = Math.min(winEndMs, seg.endMs);
         const leftPct = Math.max(0, Math.min(98.5, pctOf(clampedStart)));
-        const widthPct = Math.max(1.4, Math.min(100 - leftPct, pctOf(clampedEnd) - leftPct));
+        const widthPct = Math.max(0.2, Math.min(100 - leftPct, pctOf(clampedEnd) - leftPct));
         const rightPct = Math.min(99.5, leftPct + widthPct);
         const rowTop = idx * rowStepPx + 5;
         const durStr = formatEstMinutes(Math.max(1, Math.round(seg.ms / 60000)));
@@ -6815,26 +6802,41 @@
       </button>
     `;
 
+    const prevS2Vp = el.taskPlanClockBar.querySelector('.hcal-scroll-viewport');
+    const prevS2Scroll = prevS2Vp ? prevS2Vp.scrollLeft : 0;
     el.taskPlanClockBar.innerHTML = `
       <div class="hcal-wrap ${isCollapsed ? 'is-collapsed' : ''}">
         ${collapseHeaderHtml}
         <div class="hcal-collapsible-content">
           <div class="hcal-collapsible-inner">
             ${toolbarHtml}
-            ${pinLayout.topBandHtml}
-            <div class="hcal-axis">${axisTicks.join('')}</div>
-            <div class="hcal-body" style="height:${bodyHeightPx}px">
-              ${gridLines.join('')}
-              <div class="hcal-events-layer">${blocksHtml}</div>
-              ${pinLayout.linesHtml}
+            <div class="hcal-scroll-viewport">
+              <div class="hcal-scroll-inner" style="width:${s2InnerWidthPx}px;min-width:100%;">
+                ${pinLayout.topBandHtml}
+                <div class="hcal-axis">${axisTicks.join('')}</div>
+                <div class="hcal-body" style="height:${bodyHeightPx}px">
+                  ${gridLines.join('')}
+                  <div class="hcal-events-layer">${blocksHtml}</div>
+                  ${pinLayout.linesHtml}
+                </div>
+                ${pinLayout.bottomBandHtml}
+              </div>
             </div>
-            ${pinLayout.bottomBandHtml}
           </div>
         </div>
       </div>
     `;
     el.taskPlanClockBar.classList.remove('hidden');
 
+    const newS2Vp = el.taskPlanClockBar.querySelector('.hcal-scroll-viewport');
+    if (newS2Vp) {
+      newS2Vp.scrollLeft = prevS2Scroll;
+      attachTimelineSmoothWheelAndZoom(newS2Vp, winSpanMs, (ratio, cursorX) => {
+        renderStep2HorizontalCalendar(sched, timerMs);
+        const vp2 = el.taskPlanClockBar.querySelector('.hcal-scroll-viewport');
+        if (vp2) vp2.scrollLeft = Math.max(0, ratio * vp2.scrollWidth - cursorX);
+      });
+    }
     wireHorizontalCalendarCollapseToggle(el.taskPlanClockBar);
     wireHorizontalCalendarDragReorder(el.taskPlanClockBar);
   }
@@ -6920,8 +6922,89 @@
   }
 
   var _lastFocusTimelineKey = '';
+  var _focusTimelineFollowNow = true;
+  var _focusTimelineSavedScrollLeft = 0;
+  var _hcalUserScrollingUntil = 0;
+
+  function getDefaultTimelinePxPerHour(winSpanMs) {
+    const hrs = winSpanMs / 3600000;
+    if (hrs <= 1.2) return 320;
+    if (hrs <= 4.2) return 200;
+    if (hrs <= 12.2) return 130;
+    return 110;
+  }
+
+  function getActiveTimelinePxPerHour(winSpanMs) {
+    if (!state.timelinePxPerHour) {
+      try {
+        const savedPx = parseInt(localStorage.getItem('focuskeep_timeline_px_per_hr') || '0', 10);
+        if (savedPx >= 40 && savedPx <= 480) state.timelinePxPerHour = savedPx;
+      } catch (_) { }
+    }
+    if (state.timelinePxPerHour && state.timelinePxPerHour >= 40 && state.timelinePxPerHour <= 480) {
+      return state.timelinePxPerHour;
+    }
+    return getDefaultTimelinePxPerHour(winSpanMs);
+  }
+
+  function getTimelineTickStepMin(pxPerHour) {
+    if (pxPerHour >= 360) return 10;
+    if (pxPerHour >= 240) return 15;
+    if (pxPerHour >= 140) return 30;
+    if (pxPerHour >= 75) return 60;
+    if (pxPerHour >= 48) return 120;
+    return 180;
+  }
+
+  function attachTimelineSmoothWheelAndZoom(vp, winSpanMs, rerenderFn) {
+    if (!vp || vp._hcalWheelBound) return;
+    vp._hcalWheelBound = true;
+    let targetScroll = vp.scrollLeft;
+    let animId = null;
+    const stepScroll = () => {
+      const diff = targetScroll - vp.scrollLeft;
+      if (Math.abs(diff) < 0.6) {
+        vp.scrollLeft = targetScroll;
+        animId = null;
+        return;
+      }
+      vp.scrollLeft += diff * 0.24;
+      animId = requestAnimationFrame(stepScroll);
+    };
+    vp.addEventListener('scroll', () => {
+      _hcalUserScrollingUntil = Date.now() + 500;
+    }, { passive: true });
+    vp.addEventListener('wheel', (e) => {
+      if (e.ctrlKey) {
+        _hcalUserScrollingUntil = 0;
+        e.preventDefault();
+        const curPx = getActiveTimelinePxPerHour(winSpanMs);
+        const factor = Math.exp(-e.deltaY * 0.0045);
+        const nextPx = Math.max(40, Math.min(480, Math.round(curPx * factor)));
+        if (nextPx === curPx) return;
+        const rect = vp.getBoundingClientRect();
+        const cursorX = e.clientX - rect.left;
+        const absX = vp.scrollLeft + cursorX;
+        const ratio = vp.scrollWidth > 0 ? absX / vp.scrollWidth : 0;
+        state.timelinePxPerHour = nextPx;
+        try { localStorage.setItem('focuskeep_timeline_px_per_hr', String(nextPx)); } catch (_) { }
+        if (typeof rerenderFn === 'function') rerenderFn(ratio, cursorX);
+        return;
+      }
+      // Let native touchpad horizontal swipes (deltaX) glide natively; only convert pure vertical mouse-wheel
+      _hcalUserScrollingUntil = Date.now() + 500;
+      if (Math.abs(e.deltaX) < 1 && Math.abs(e.deltaY) > 0 && vp.scrollWidth > vp.clientWidth) {
+        e.preventDefault();
+        const maxScroll = Math.max(0, vp.scrollWidth - vp.clientWidth);
+        if (!animId) targetScroll = vp.scrollLeft;
+        targetScroll = Math.max(0, Math.min(maxScroll, targetScroll + e.deltaY * 1.15));
+        if (!animId) animId = requestAnimationFrame(stepScroll);
+      }
+    }, { passive: false });
+  }
+
   function renderFocusLiveTimeline(sched, elapsedMs) {
-    if (!el.focusProgressSegments || !el.focusTimelineLabels || _isHorizontalCalendarDragging) return;
+    if (!el.focusProgressSegments || !el.focusTimelineLabels || _isHorizontalCalendarDragging || Date.now() < _hcalUserScrollingUntil) return;
     const totalMs = state.totalMs || 0;
     const allTasks = state.tasks || [];
     const trackEl = el.focusProgressSegments.parentElement;
@@ -7342,30 +7425,82 @@
       </div>
     `;
 
+    const fPxPerHour = getActiveTimelinePxPerHour(winSpanMs);
+    const fInnerWidthPx = Math.max(0, Math.round((winSpanMs / 3600000) * fPxPerHour));
     el.focusTimelineLabels.innerHTML = `
       <div class="hcal-wrap ${isFocusCollapsed ? 'is-collapsed' : ''}">
         ${fCollapseHeaderHtml}
         <div class="hcal-collapsible-content">
           <div class="hcal-collapsible-inner">
-            ${toolbarHtml}
-            ${focusPinLayout.topBandHtml}
-            <div class="hcal-axis">${axisTicks.join('')}</div>
-            <div class="hcal-body" style="height:${finalBodyHeightPx}px">
-              ${gridLines.join('')}
-              <div class="hcal-events-layer">${blocksHtml}</div>
-              <div class="hcal-elapsed-fill" style="width:${nowPct.toFixed(2)}%"></div>
-              ${focusPinLayout.linesHtml}
-              <div class="hcal-now-line" style="left:${nowPct.toFixed(2)}%">
-                <span class="hcal-now-time">${escapeHtml(isClockBased ? formatTimeInZone(new Date(nowMs), state.timezone, true) : formatClock(elapsedMs))}</span>
-                <span class="hcal-now-dot"></span>
+            <div class="hcal-toolbar-row" style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              ${toolbarHtml}
+              <button type="button" id="hcalFollowNowBtn" class="hcal-follow-now-btn ${_focusTimelineFollowNow ? 'hidden' : ''}" title="Jump back to live red line & follow">◉ Now</button>
+            </div>
+            <div class="hcal-scroll-viewport">
+              <div class="hcal-scroll-inner" style="width:${fInnerWidthPx}px;min-width:100%;">
+                ${focusPinLayout.topBandHtml}
+                <div class="hcal-axis">${axisTicks.join('')}</div>
+                <div class="hcal-body" style="height:${finalBodyHeightPx}px">
+                  ${gridLines.join('')}
+                  <div class="hcal-events-layer">${blocksHtml}</div>
+                  <div class="hcal-elapsed-fill" style="width:${nowPct.toFixed(2)}%"></div>
+                  ${focusPinLayout.linesHtml}
+                  <div class="hcal-now-line" style="left:${nowPct.toFixed(2)}%">
+                    <span class="hcal-now-time">${escapeHtml(isClockBased ? formatTimeInZone(new Date(nowMs), state.timezone, true) : formatClock(elapsedMs))}</span>
+                    <span class="hcal-now-dot"></span>
+                  </div>
+                </div>
+                ${focusPinLayout.bottomBandHtml}
               </div>
             </div>
-            ${focusPinLayout.bottomBandHtml}
           </div>
         </div>
       </div>
     `;
     el.focusTimelineLabels.classList.remove('hidden');
+
+    const fVp = el.focusTimelineLabels.querySelector('.hcal-scroll-viewport');
+    const fNowBtn = el.focusTimelineLabels.querySelector('#hcalFollowNowBtn');
+    if (fVp) {
+      let programmaticScroll = true;
+      const targetNowScroll = () => {
+        const maxScroll = Math.max(0, fVp.scrollWidth - fVp.clientWidth);
+        return Math.max(0, Math.min(maxScroll, (nowPct / 100) * fVp.scrollWidth - fVp.clientWidth * 0.22));
+      };
+      if (_focusTimelineFollowNow) {
+        fVp.scrollLeft = targetNowScroll();
+        _focusTimelineSavedScrollLeft = fVp.scrollLeft;
+      } else {
+        fVp.scrollLeft = _focusTimelineSavedScrollLeft;
+      }
+      requestAnimationFrame(() => { programmaticScroll = false; });
+      fVp.addEventListener('scroll', () => {
+        _focusTimelineSavedScrollLeft = fVp.scrollLeft;
+        if (programmaticScroll) return;
+        const dist = Math.abs(fVp.scrollLeft - targetNowScroll());
+        if (dist > 24 && _focusTimelineFollowNow) {
+          _focusTimelineFollowNow = false;
+          if (fNowBtn) fNowBtn.classList.remove('hidden');
+        }
+      }, { passive: true });
+      attachTimelineSmoothWheelAndZoom(fVp, winSpanMs, (ratio, cursorX) => {
+        renderFocusLiveTimeline(sched, elapsedMs);
+        const vp2 = el.focusTimelineLabels.querySelector('.hcal-scroll-viewport');
+        if (vp2) {
+          vp2.scrollLeft = Math.max(0, ratio * vp2.scrollWidth - cursorX);
+          _focusTimelineSavedScrollLeft = vp2.scrollLeft;
+        }
+      });
+      if (fNowBtn) {
+        fNowBtn.addEventListener('click', () => {
+          _focusTimelineFollowNow = true;
+          fNowBtn.classList.add('hidden');
+          programmaticScroll = true;
+          fVp.scrollTo({ left: targetNowScroll(), behavior: 'smooth' });
+          setTimeout(() => { programmaticScroll = false; }, 350);
+        });
+      }
+    }
 
     wireHorizontalCalendarCollapseToggle(el.focusTimelineLabels);
     wireHorizontalCalendarDragReorder(el.focusTimelineLabels);
@@ -7472,7 +7607,6 @@
 
     el.taskPlanText.textContent = '';
     el.taskPlanText.classList.add('hidden');
-    if (el.sortByDeadlineBtn) el.sortByDeadlineBtn.classList.toggle('hidden', !hasAnyDue);
     // ONLY show Extend Timer when planned tasks actually EXCEED the main timer!
     if (el.matchTimerToTasksBtn) {
       const exceeds = hasAnyEst && totalEstMin > timerMin;
@@ -8269,10 +8403,22 @@
       const dueDateVal = dueDateEl ? (dueDateEl.value || '').trim() : '';
       if (dueVal && isDueByInPast(dueVal, dueDateVal || null)) {
         showToast(`Deadline ${formatDueByDisplay(dueVal, dueDateVal || null)} has already passed. Please choose a future time.`, '⚠️');
+        li.querySelector('.inline-due-input').value = task.dueBy || '';
+        const disp = li.querySelector('.inline-due-display');
+        if (disp) {
+          disp.textContent = task.dueBy ? formatDueByDisplay(task.dueBy) : 'Pick time';
+          disp.classList.toggle('is-placeholder', !task.dueBy);
+        }
         return false;
       }
       if (dueVal && isDueByAfterMainDeadline(dueVal, dueDateVal || null)) {
-        showToast(`Deadline ${formatDueByDisplay(dueVal, dueDateVal || null)} cannot be after the main timer ends.`, '⚠️');
+        showToast(`Deadline ${formatDueByDisplay(dueVal, dueDateVal || null)} cannot be after the main timer ends. Please choose an earlier time.`, '⚠️');
+        li.querySelector('.inline-due-input').value = task.dueBy || '';
+        const disp = li.querySelector('.inline-due-display');
+        if (disp) {
+          disp.textContent = task.dueBy ? formatDueByDisplay(task.dueBy) : 'Pick time';
+          disp.classList.toggle('is-placeholder', !task.dueBy);
+        }
         return false;
       }
       const newEst = estVal > 0 ? estVal : null;
@@ -8309,12 +8455,21 @@
         const mainEndMs = getMainDeadlineEpochMs();
         const maxKey = mainEndMs ? getLocalDateKey(new Date(mainEndMs)) : '';
         openDateCalendarPopover(inlineDueDateBtn, curKey, (pickedKey) => {
+          const curDue = (li.querySelector('.inline-due-input').value || '').trim();
+          if (curDue && isDueByInPast(curDue, pickedKey)) {
+            showToast(`Deadline ${formatDueByDisplay(curDue, pickedKey)} is in the past. Please pick a valid date/time.`, '⚠️');
+            return;
+          }
+          if (curDue && isDueByAfterMainDeadline(curDue, pickedKey)) {
+            showToast(`Deadline ${formatDueByDisplay(curDue, pickedKey)} is after the main timer ends. Please pick an earlier date/time.`, '⚠️');
+            return;
+          }
           inlineDueDateInput.value = pickedKey;
           if (inlineDueDateDisp) inlineDueDateDisp.textContent = formatEndDatePillLabel(pickedKey);
-          if ((li.querySelector('.inline-due-input').value || '').trim()) {
+          if (curDue) {
             commitInlineTime();
           }
-        });
+        }, maxKey);
       });
     }
     const inlineDueInput = li.querySelector('.inline-due-input');
@@ -10913,6 +11068,15 @@
         const mainEndMs = getMainDeadlineEpochMs();
         const maxKey = mainEndMs ? getLocalDateKey(new Date(mainEndMs)) : '';
         openDateCalendarPopover(el.newTaskDueDateBtn, curKey, (pickedKey) => {
+          const curDue = el.newTaskDueInput ? (el.newTaskDueInput.value || '').trim() : '';
+          if (curDue && isDueByInPast(curDue, pickedKey)) {
+            showToast(`Deadline ${formatDueByDisplay(curDue, pickedKey)} is in the past. Please pick a valid date/time.`, '⚠️');
+            return;
+          }
+          if (curDue && isDueByAfterMainDeadline(curDue, pickedKey)) {
+            showToast(`Deadline ${formatDueByDisplay(curDue, pickedKey)} is after the main timer ends. Please pick an earlier date/time.`, '⚠️');
+            return;
+          }
           el.newTaskDueDateInput.value = pickedKey;
           if (el.newTaskDueDateDisplay) el.newTaskDueDateDisplay.textContent = formatEndDatePillLabel(pickedKey);
         }, maxKey);
