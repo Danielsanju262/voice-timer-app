@@ -9973,7 +9973,7 @@
             : null;
           const activeMain = getCurrentActiveTask();
           let msg;
-          if (annTask && (!activeMain || annTask.id !== activeMain.id)) {
+          if (state.announceTarget !== 'deadline' && annTask && (!activeMain || annTask.id !== activeMain.id)) {
             const parElapsedMs = annTask.startedAtEpochMs ? Math.max(0, Date.now() - annTask.startedAtEpochMs) : 0;
             const parEstMs = annTask.estMinutes ? annTask.estMinutes * 60000 : 0;
             if (parEstMs > 0) {
