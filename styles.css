@@ -6731,7 +6731,3 @@ button:disabled,
 .popover-wide:not(#liveTasksPopover) {
   width: 460px;
 }
-.popover:not(#liveTasksPopover) * {
-  box-sizing: border-box;
-  overflow-x: hidden !important;
-}
