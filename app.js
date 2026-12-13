@@ -7285,7 +7285,7 @@
         const ownActiveStartMs = hasActiveStart
           ? ((!isClockBased && it.task.startedAtElapsedMs != null) ? sessionStartMs + it.task.startedAtElapsedMs : it.task.startedAtEpochMs)
           : upcomingCursorMs;
-        startMs = Math.max(sessionStartMs, ownActiveStartMs, lastDoneEndMs);
+        startMs = Math.max(sessionStartMs, lastDoneEndMs);
         if (isClockBased) {
           const recorded = Array.isArray(it.task.pauseSpans) ? it.task.pauseSpans : [];
           taskPauseSpans = recorded.map((sp) => ({ start: sp.start, end: sp.end }));
