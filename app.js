@@ -1580,13 +1580,13 @@
     const controller = new AbortController();
     let cancelled = false;
     let timedOut = false;
-    const safetyTimer = setTimeout(() => {
+    let safetyTimer = setTimeout(() => {
       timedOut = true;
       try {
         controller.abort();
       } catch (_) { }
       fetch('/api/tts/stop', { method: 'POST' }).catch(() => { });
-    }, 15000);
+    }, 45000);
     state.activeSpeechCancel = () => {
       cancelled = true;
       clearTimeout(safetyTimer);
@@ -1618,6 +1618,14 @@
 
       // Step 2: Audio is now ready on disk — show text & start speaker playback together!
       if (typeof onStart === 'function') onStart();
+      clearTimeout(safetyTimer);
+      safetyTimer = setTimeout(() => {
+        timedOut = true;
+        try {
+          controller.abort();
+        } catch (_) { }
+        fetch('/api/tts/stop', { method: 'POST' }).catch(() => { });
+      }, 45000);
 
       const res = await fetch('/api/tts/speak', {
         method: 'POST',
@@ -1842,7 +1850,7 @@
                 if (state.micMode && state.view === 'focus' && !anyModalOpen() && !state.isSpeaking && state.noelState === 'idle') {
                   enterNoelActiveListening('followup', false);
                 }
-              }, 120);
+              }, 350);
             }
           }
           item.resolve(completedNormally);
@@ -9866,7 +9874,7 @@
           announce(buildTimeAnnouncementMessage(announcedElapsed, 'final_minute'), {
             speak: !modalBusy,
             icon: '🔥',
-            maxDelayMs: 4000,
+            maxDelayMs: 15000,
           });
         }
       } else if (state.snoozedCount === 0) {
@@ -9886,7 +9894,7 @@
           announce(buildTimeAnnouncementMessage(announcedElapsed, 'halfway'), {
             speak: !modalBusy,
             icon: '✨',
-            maxDelayMs: 4000,
+            maxDelayMs: 15000,
           });
         }
       } else if (state.snoozedCount === 0) {
@@ -9912,10 +9920,13 @@
       }
 
       const stepMs = state.timeIntervalSeconds * 1000;
-      // Guard against stale backlog (e.g., after sleep/tab-freeze): jump forward instead of speaking missed intervals
-      if (elapsedMs - state.nextTimeAnnounceMs > 5000 && stepMs > 0) {
+      // Guard against huge stale backlog (e.g., after sleep/hibernate >60s): jump forward instead of speaking missed intervals
+      if (elapsedMs - state.nextTimeAnnounceMs > 60000 && stepMs > 0) {
         while (state.nextTimeAnnounceMs <= elapsedMs + 500 && state.nextTimeAnnounceMs < state.totalMs) {
           state.nextTimeAnnounceMs += stepMs;
+        while (stepMs > 0 && state.nextTimeAnnounceMs <= elapsedMs + 500 && state.nextTimeAnnounceMs < state.totalMs) {
+          state.nextTimeAnnounceMs += stepMs;
+        }
 
           // Check if any parallel task's own timer just finished
           if (Array.isArray(state.parallelTaskIds) && state.parallelTaskIds.length) {
@@ -9946,6 +9957,9 @@
         }
 
         state.nextTimeAnnounceMs += stepMs;
+        while (stepMs > 0 && state.nextTimeAnnounceMs <= elapsedMs + 500 && state.nextTimeAnnounceMs < state.totalMs) {
+          state.nextTimeAnnounceMs += stepMs;
+        }
 
         if (state.snoozedCount > 0) {
           state.snoozedCount--;
@@ -9975,7 +9989,7 @@
           } else {
             msg = buildTimeAnnouncementMessage(announcedElapsed, milestonePrefix);
           }
-          announce(msg, { speak: !modalBusy, icon: '⏱️', maxDelayMs: 4000 });
+          announce(msg, { speak: !modalBusy, icon: '⏱️', maxDelayMs: 15000 });
         }
       }
 
