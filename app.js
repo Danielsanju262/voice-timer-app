@@ -523,7 +523,30 @@
               ? 'Ready locally (100% free offline STT)'
               : 'Install faster-whisper (free) to enable; using Browser STT';
           }
-          if (el.whisperSttToggle) {
+          if (el.annTargetTotalBtn && el.annTargetDeadlineBtn) {
+      const syncAnnounceTargetUI = (target) => {
+        const isDeadline = target === 'deadline';
+        el.annTargetTotalBtn.classList.toggle('active', !isDeadline);
+        el.annTargetTotalBtn.setAttribute('aria-selected', String(!isDeadline));
+        el.annTargetDeadlineBtn.classList.toggle('active', isDeadline);
+        el.annTargetDeadlineBtn.setAttribute('aria-selected', String(isDeadline));
+      };
+      const applyAnnounceTarget = (target) => {
+        state.announceTarget = target;
+        saveSettings();
+        if (state.status !== 'idle') {
+          state.nextTimeAnnounceMs = computeNextAlignedAnnounceMs(getCurrentElapsedMs());
+          saveActiveSessionSnapshot();
+        }
+        syncAnnounceTargetUI(target);
+        prefetchUpcomingFocusAnnouncements();
+      };
+      syncAnnounceTargetUI(state.announceTarget);
+      el.annTargetTotalBtn.addEventListener('click', () => applyAnnounceTarget('total'));
+      el.annTargetDeadlineBtn.addEventListener('click', () => applyAnnounceTarget('deadline'));
+    }
+
+    if (el.whisperSttToggle) {
             el.whisperSttToggle.disabled = !data.whisperAvailable;
             if (!data.whisperAvailable) state.useWhisperStt = false;
             el.whisperSttToggle.checked = state.useWhisperStt;
@@ -953,6 +976,15 @@
     }
   }
 
+  function formatClockFloor(ms) {
+    const totalSec = Math.max(0, Math.floor(ms / 1000));
+    const hrs = Math.floor(totalSec / 3600);
+    const mins = Math.floor((totalSec % 3600) / 60);
+    const secs = totalSec % 60;
+    const pad = (n) => String(n).padStart(2, '0');
+    return hrs > 0 ? `${pad(hrs)}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
+  }
+
   function formatClock(ms) {
     const totalSec = Math.max(0, Math.ceil(ms / 1000));
     const hrs = Math.floor(totalSec / 3600);
@@ -1149,7 +1181,7 @@
   }
 
   function formatExactCountdown(diffMs) {
-    const totalSec = Math.max(0, Math.floor(diffMs / 1000));
+    const totalSec = Math.max(0, Math.ceil(diffMs / 1000));
     if (totalSec === 0) return 'now';
     const hrs = Math.floor(totalSec / 3600);
     const mins = Math.floor((totalSec % 3600) / 60);
@@ -1159,8 +1191,8 @@
     return `${secs}s`;
   }
 
-  function updateLiveClockAndEndTime() {
-    const now = new Date();
+  function updateLiveClockAndEndTime(nowOverrideMs) {
+    const now = new Date(nowOverrideMs || Date.now());
     const nowStr = formatTimeInZone(now, state.timezone, true);
     el.liveClock.textContent = nowStr;
     if (el.focusTimelineLabels) {
@@ -2284,7 +2316,40 @@
     el.focusAnnouncementBar.classList.remove('hidden');
   }
 
+  const ANNOUNCED_DEDUP_KEY = 'focuskeep_announced_msgs_v1';
+  function hasAnnouncedInSession(msg) {
+    try {
+      const sessionKey = String(state.pinnedEndEpochMs || state.runStartEpochMs || 'idle');
+      const raw = JSON.parse(localStorage.getItem(ANNOUNCED_DEDUP_KEY) || 'null');
+      if (!raw || raw.sessionKey !== sessionKey || !Array.isArray(raw.msgs)) return false;
+      return raw.msgs.includes(msg);
+    } catch (_) {
+      return false;
+    }
+  }
+  function markAnnouncedInSession(msg) {
+    try {
+      const sessionKey = String(state.pinnedEndEpochMs || state.runStartEpochMs || 'idle');
+      let raw = JSON.parse(localStorage.getItem(ANNOUNCED_DEDUP_KEY) || 'null');
+      if (!raw || raw.sessionKey !== sessionKey || !Array.isArray(raw.msgs)) {
+        raw = { sessionKey, msgs: [] };
+      }
+      if (!raw.msgs.includes(msg)) {
+        raw.msgs.push(msg);
+        if (raw.msgs.length > 200) raw.msgs.shift();
+        localStorage.setItem(ANNOUNCED_DEDUP_KEY, JSON.stringify(raw));
+      }
+    } catch (_) {}
+  }
+
   function announce(message, { speak = true, interrupt = false, icon = '🔔', notify = true, maxDelayMs = 0 } = {}) {
+    if (!interrupt && message) {
+      const normMsg = String(message).trim();
+      if (hasAnnouncedInSession(normMsg)) {
+        return Promise.resolve(false);
+      }
+      markAnnouncedInSession(normMsg);
+    }
     const showVisuals = () => {
       showToast(message, icon);
       if (state.view === 'focus') {
@@ -5614,7 +5679,7 @@
       const remEstMs = estMs > 0 ? Math.max(0, estMs - (idx === 0 ? spentMs : 0)) : 0;
       const rawDueMs = task.dueBy ? getDueByEpochMs(task.dueBy, task.dueDate || null) : null;
       const dueMs = rawDueMs !== null && rawDueMs > now ? rawDueMs : null;
-      currentGroup.push({ task, idx, estMs, spentMs, remEstMs, dueMs, isFlexible: estMs === 0 });
+      currentGroup.push({ task, idx, estMs, spentMs, remEstMs, dueMs, isFlexible: estMs === 0 && dueMs === null });
       if (dueMs !== null) {
         groups.push({ entries: currentGroup, targetEndMs: dueMs, isDeadlineGate: true, gateTask: task });
         currentGroup = [];
@@ -5708,6 +5773,9 @@
           isLate: lateByMs > 60000,
           bufferMs: Math.max(0, group.targetEndMs - cursorMs),
         });
+        if (group.targetEndMs > cursorMs) {
+          cursorMs = group.targetEndMs;
+        }
       }
     });
 
@@ -7166,6 +7234,12 @@
     let upcomingCursorMs = Math.max(sessionStartMs, lastDoneEndMs);
     sched.items.forEach((it, idx) => {
       // Clock-only milestone (has Finish By deadline, no Side Time estimate) -> vertical 🚩 line only, no box!
+      if (it.dueMs !== null && !it.task.estMinutes) {
+        if (it.dueMs > upcomingCursorMs) {
+          upcomingCursorMs = it.dueMs;
+        }
+        return;
+      }
       const isActiveTask = !expandedFirstOpen && !it.isParallel;
       let dur = isActiveTask && it.task.estMinutes
         ? Math.max(60000, it.task.estMinutes * 60000)
@@ -7884,7 +7958,7 @@
 
               if (spokenMsg) {
                 spokenThisTick = true;
-                announce(spokenMsg, { icon: cls === 'late' ? '⚠️' : '🚩', maxDelayMs: 5000 });
+                announce(spokenMsg, { icon: cls === 'late' ? '⚠️' : '🚩', maxDelayMs: 1500 });
               }
             }
 
@@ -7943,7 +8017,7 @@
   function speakVaried(templates, vars, opts = {}) {
     const raw = pickReply(templates);
     const msg = raw.replace(/\{(\w+)\}/g, (_, k) => (vars[k] !== undefined && vars[k] !== null ? String(vars[k]) : ''));
-    announce(msg, { maxDelayMs: 5000, ...opts });
+    announce(msg, { maxDelayMs: 1500, ...opts });
   }
 
   const CLASH_DOMINO_TEMPLATES = [
@@ -8051,7 +8125,7 @@
       state._notifiedZeroBuf[zeroBufGate.taskId] = true;
       announce(
         `Your safety buffer before ${formatDueByDisplay(zeroBufGate.dueBy)} just hit zero — from here on, any extra minute will make ${zeroBufGate.taskTitle} late.`,
-        { icon: '⚡', maxDelayMs: 5000 }
+        { icon: '⚡', maxDelayMs: 1500 }
       );
       return;
     }
@@ -8064,7 +8138,7 @@
         state._notifiedDoubleDeadline = true;
         announce(
           `Heads up — you have two deadlines back-to-back at ${formatDueByDisplay(g1.dueBy)} and ${formatDueByDisplay(g2.dueBy)}. Wrapping up early will protect both.`,
-          { icon: '🚩', maxDelayMs: 5000 }
+          { icon: '🚩', maxDelayMs: 1500 }
         );
         return;
       }
@@ -8078,7 +8152,7 @@
           it.task.notifiedTravelPrep = true;
           announce(
             `10 minutes until ${it.task.title} at ${formatDueByDisplay(it.task.dueBy)} — good time to save your work and get ready.`,
-            { icon: '🎒', maxDelayMs: 5000 }
+            { icon: '🎒', maxDelayMs: 1500 }
           );
           return;
         }
@@ -8094,7 +8168,7 @@
           it.task.notifiedPointOfNoReturn = true;
           announce(
             `Point of no return: if you don't switch to ${it.task.title} in the next ${formatEstMinutes(Math.max(1, Math.round(slackMs / 60000)))}, it won't fit inside your remaining timer.`,
-            { icon: '🚨', maxDelayMs: 5000 }
+            { icon: '🚨', maxDelayMs: 1500 }
           );
           return;
         }
@@ -8109,7 +8183,7 @@
       t.notifiedBehindTimer = true;
       announce(
         `Heads up, ${t.title} is estimated at ${formatEstMinutes(t.estMinutes)}, and you have ${formatEstMinutes(Math.floor(remTimerMs / 60000))} left on the timer.`,
-        { icon: '⚠️', maxDelayMs: 5000 }
+        { icon: '⚠️', maxDelayMs: 1500 }
       );
       return;
     }
@@ -8120,7 +8194,7 @@
       const leftMin = Math.max(1, Math.round((activeItem.estMs - activeItem.spentMs) / 60000));
       announce(
         `Halfway through your ${formatEstMinutes(t.estMinutes)} block for ${t.title} — ${formatEstMinutes(leftMin)} left on this task.`,
-        { icon: '⏱', maxDelayMs: 5000 }
+        { icon: '⏱', maxDelayMs: 1500 }
       );
       return;
     }
@@ -8160,7 +8234,7 @@
       } else {
         const nextGate = (sched.gates || [])[0];
         const bufStr = nextGate ? ` You still have ${formatEstMinutes(Math.max(0, Math.round(nextGate.bufferMs / 60000)))} of buffer before ${formatDueByDisplay(nextGate.dueBy)}.` : '';
-        announce(`You're 5 minutes over on ${t.title}.${bufStr}`, { icon: '⏱', maxDelayMs: 5000 });
+        announce(`You're 5 minutes over on ${t.title}.${bufStr}`, { icon: '⏱', maxDelayMs: 1500 });
       }
       return;
     }
@@ -8170,7 +8244,7 @@
       t.notifiedOverrun10m = true;
       announce(
         `You're now 10 minutes past your estimate on ${t.title}. Consider capping it at 5 more minutes or switching to your next task.`,
-        { icon: '🛑', maxDelayMs: 5000 }
+        { icon: '🛑', maxDelayMs: 1500 }
       );
       return;
     }
@@ -8181,7 +8255,7 @@
       saveTasks();
       announce(
         `You've been on ${t.title} for 35 minutes with ${sched.items.length - 1} more tasks waiting — still making progress, or ready to switch?`,
-        { icon: '💡', maxDelayMs: 5000 }
+        { icon: '💡', maxDelayMs: 1500 }
       );
       return;
     }
@@ -8191,7 +8265,7 @@
       t.notifiedLastTaskPush = true;
       announce(
         `Last task of the session — ${t.title} has ${formatEstMinutes(t.estMinutes)} and you've got ${formatEstMinutes(Math.floor(remTimerMs / 60000))} on the timer. Easy finish!`,
-        { icon: '🏁', maxDelayMs: 5000 }
+        { icon: '🏁', maxDelayMs: 1500 }
       );
       return;
     }
@@ -8203,7 +8277,7 @@
         t.notifiedDeadlinePassed = true;
         announce(
           `It's ${formatDueByDisplay(t.dueBy)} — your deadline for ${t.title} has arrived.`,
-          { icon: '🚩', maxDelayMs: 5000 }
+          { icon: '🚩', maxDelayMs: 1500 }
         );
         return;
       }
@@ -8211,7 +8285,7 @@
         t.notifiedDeadline5m = true;
         announce(
           `5 minutes left until your ${formatDueByDisplay(t.dueBy)} deadline for ${t.title}.`,
-          { icon: '🚩', maxDelayMs: 5000 }
+          { icon: '🚩', maxDelayMs: 1500 }
         );
         return;
       }
@@ -8220,7 +8294,7 @@
         saveTasks();
         announce(
           `Heads up, ${t.title} is due by ${formatDueByDisplay(t.dueBy)}, ${Math.max(1, Math.round(msLeft / 60000))} minutes from now.`,
-          { icon: '🕒', maxDelayMs: 5000 }
+          { icon: '🕒', maxDelayMs: 1500 }
         );
         return;
       }
@@ -8233,7 +8307,7 @@
       saveTasks();
       announce(
         `Heads up, your flexible task ${squeezedFlex.task.title} is now down to under 5 minutes left.`,
-        { icon: '⚡', maxDelayMs: 5000 }
+        { icon: '⚡', maxDelayMs: 1500 }
       );
     }
   }
@@ -9621,16 +9695,20 @@
   function onTimerTick() {
     if (state.status !== 'running') return;
 
-    const elapsedMs = getCurrentElapsedMs();
-    const remainingMs = state.totalMs - elapsedMs;
+    const nowTickMs = Date.now();
+    const elapsedMs = state.elapsedBeforePauseMs + (nowTickMs - state.runStartEpochMs);
+    const remainingMs =
+      isClockBasedSession() && state.pinnedEndEpochMs > 0
+        ? Math.max(0, state.pinnedEndEpochMs - nowTickMs)
+        : state.totalMs - elapsedMs;
 
-    if (remainingMs <= 0 || (isClockBasedSession() && state.pinnedEndEpochMs > 0 && Date.now() >= state.pinnedEndEpochMs)) {
+    if (remainingMs <= 0 || (isClockBasedSession() && state.pinnedEndEpochMs > 0 && nowTickMs >= state.pinnedEndEpochMs)) {
       finishTimerSession(false);
       return;
     }
 
     // Auto-complete checkpoints whose deadline time has passed (unless manually reopened for rescheduling)
-    const nowTickMs = Date.now();
+    updateLiveClockAndEndTime(nowTickMs);
     let autoCompletedAny = false;
     (state.tasks || []).forEach((t) => {
       if (!t || t.completed || t.skippedByOr || !t.dueBy || t._reopenedManually) return;
@@ -9696,11 +9774,11 @@
           announce(buildTimeAnnouncementMessage(announcedElapsed, 'final_minute'), {
             speak: !modalBusy,
             icon: '🔥',
-            maxDelayMs: 3500,
+            maxDelayMs: 1500,
           });
         }
       } else if (state.snoozedCount === 0) {
-        announce('One minute remaining.', { speak: !modalBusy, icon: '🔥', maxDelayMs: 3500 });
+        announce('One minute remaining.', { speak: !modalBusy, icon: '🔥', maxDelayMs: 1500 });
       }
     } else if (halfwayDue) {
       state.halfwayAnnounced = true;
@@ -9716,11 +9794,11 @@
           announce(buildTimeAnnouncementMessage(announcedElapsed, 'halfway'), {
             speak: !modalBusy,
             icon: '✨',
-            maxDelayMs: 3500,
+            maxDelayMs: 1500,
           });
         }
       } else if (state.snoozedCount === 0) {
-        announce('Halfway through your timer.', { speak: !modalBusy, icon: '✨', maxDelayMs: 3500 });
+        announce('Halfway through your timer.', { speak: !modalBusy, icon: '✨', maxDelayMs: 1500 });
       }
     }
 
@@ -9805,7 +9883,7 @@
           } else {
             msg = buildTimeAnnouncementMessage(announcedElapsed, milestonePrefix);
           }
-          announce(msg, { speak: !modalBusy, icon: '⏱️', maxDelayMs: 3500 });
+          announce(msg, { speak: !modalBusy, icon: '⏱️', maxDelayMs: 1500 });
         }
       }
 
@@ -9822,17 +9900,21 @@
     }
 
     checkTaskPaceNudges(elapsedMs, modalBusy);
-    updateFocusNumbers(elapsedMs);
+    updateFocusNumbers(elapsedMs, nowTickMs);
     updateFocusPaceUI(elapsedMs);
   }
 
-  function updateFocusNumbers(elapsedMs) {
-    const remainingMs = Math.max(0, state.totalMs - elapsedMs);
+  function updateFocusNumbers(elapsedMs, nowOverrideMs) {
+    const nowMsLive = nowOverrideMs || Date.now();
+    const remainingMs =
+      state.status === 'running' && isClockBasedSession() && state.pinnedEndEpochMs > 0
+        ? Math.max(0, state.pinnedEndEpochMs - nowMsLive)
+        : Math.max(0, state.totalMs - elapsedMs);
     const pct = state.totalMs > 0 ? Math.min(100, Math.round((elapsedMs / state.totalMs) * 100)) : 0;
     const remStr = formatClock(remainingMs);
 
     el.remainingDisplay.textContent = remStr;
-    el.elapsedDisplay.textContent = formatClock(elapsedMs);
+    el.elapsedDisplay.textContent = formatClockFloor(elapsedMs);
     el.progressPctDisplay.textContent = `${pct}%`;
     el.progressBar.style.width = `${pct}%`;
 
@@ -9854,7 +9936,6 @@
 
     updateLiveFavicon(pct, state.status, state.noelState !== 'idle');
     if (el.focusTimelineLabels) {
-      const nowMsLive = Date.now();
       const nowTimeEl = el.focusTimelineLabels.querySelector('.hcal-now-time');
       if (nowTimeEl) {
         nowTimeEl.textContent = isClockBasedSession()
@@ -11121,6 +11202,29 @@
       });
     }
 
+    if (el.annTargetTotalBtn && el.annTargetDeadlineBtn) {
+      const syncAnnounceTargetUI = (target) => {
+        const isDeadline = target === 'deadline';
+        el.annTargetTotalBtn.classList.toggle('active', !isDeadline);
+        el.annTargetTotalBtn.setAttribute('aria-selected', String(!isDeadline));
+        el.annTargetDeadlineBtn.classList.toggle('active', isDeadline);
+        el.annTargetDeadlineBtn.setAttribute('aria-selected', String(isDeadline));
+      };
+      const applyAnnounceTarget = (target) => {
+        state.announceTarget = target;
+        saveSettings();
+        if (state.status !== 'idle') {
+          state.nextTimeAnnounceMs = computeNextAlignedAnnounceMs(getCurrentElapsedMs());
+          saveActiveSessionSnapshot();
+        }
+        syncAnnounceTargetUI(target);
+        prefetchUpcomingFocusAnnouncements();
+      };
+      syncAnnounceTargetUI(state.announceTarget);
+      el.annTargetTotalBtn.addEventListener('click', () => applyAnnounceTarget('total'));
+      el.annTargetDeadlineBtn.addEventListener('click', () => applyAnnounceTarget('deadline'));
+    }
+
     if (el.whisperSttToggle) {
       el.whisperSttToggle.checked = state.useWhisperStt;
       el.whisperSttToggle.addEventListener('change', () => {
@@ -11738,7 +11842,7 @@
           self.onmessage = (e) => {
             if (e.data === 'start') {
               clearInterval(id);
-              id = setInterval(() => self.postMessage('tick'), 250);
+              id = setInterval(() => self.postMessage('tick'), 100);
             } else if (e.data === 'stop') {
               clearInterval(id);
               id = null;
@@ -11756,7 +11860,7 @@
         state.timerWorker = null;
       }
     }
-    state.timerTickHandle = setInterval(onTimerTick, 250);
+    state.timerTickHandle = setInterval(onTimerTick, 100);
   }
 
   function stopTimerLoop() {
@@ -11935,7 +12039,6 @@
         }
         body.state-listening::before { background: #1a73e8; }
         body.state-warn::before { background: #f59e0b; }
-        body.state-danger::before { background: #dc2626; }
         body.state-listening { background: #f8fbff; }
 
         .top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -13449,7 +13552,9 @@
   })();
   renderTasks();
   updateLiveClockAndEndTime();
-  setInterval(updateLiveClockAndEndTime, 1000);
+  setInterval(() => {
+    if (state.status !== 'running') updateLiveClockAndEndTime();
+  }, 250);
   window.addEventListener('beforeunload', () => {
     if (state.status === 'running') {
       saveTasks();
