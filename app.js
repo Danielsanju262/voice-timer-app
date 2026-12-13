@@ -235,6 +235,9 @@
     adjustEndClockInput: document.getElementById('adjustEndClockInput'),
     adjustEndClockBtn: document.getElementById('adjustEndClockBtn'),
     adjustEndClockDisplay: document.getElementById('adjustEndClockDisplay'),
+    adjustEndDateInput: document.getElementById('adjustEndDateInput'),
+    adjustEndDateBtn: document.getElementById('adjustEndDateBtn'),
+    adjustEndDateDisplay: document.getElementById('adjustEndDateDisplay'),
     applyAdjustClockBtn: document.getElementById('applyAdjustClockBtn'),
     snoozeCountInput: document.getElementById('snoozeCountInput'),
     remainingAnnouncementsHint: document.getElementById('remainingAnnouncementsHint'),
@@ -294,6 +297,9 @@
     totalMinutesInput: document.getElementById('totalMinutesInput'),
     totalSecondsInput: document.getElementById('totalSecondsInput'),
     targetEndClockInput: document.getElementById('targetEndClockInput'),
+    targetEndDateInput: document.getElementById('targetEndDateInput'),
+    targetEndDateBtn: document.getElementById('targetEndDateBtn'),
+    targetEndDateDisplay: document.getElementById('targetEndDateDisplay'),
     timeIntHoursInput: document.getElementById('timeIntHoursInput'),
     timeIntMinutesInput: document.getElementById('timeIntMinutesInput'),
     timeIntSecondsInput: document.getElementById('timeIntSecondsInput'),
@@ -312,6 +318,9 @@
     newTaskInput: document.getElementById('newTaskInput'),
     newTaskEstInput: document.getElementById('newTaskEstInput'),
     newTaskDueInput: document.getElementById('newTaskDueInput'),
+    newTaskDueDateInput: document.getElementById('newTaskDueDateInput'),
+    newTaskDueDateBtn: document.getElementById('newTaskDueDateBtn'),
+    newTaskDueDateDisplay: document.getElementById('newTaskDueDateDisplay'),
     newTaskNoteBtn: document.getElementById('newTaskNoteBtn'),
     newTaskNoteWrap: document.getElementById('newTaskNoteWrap'),
     newTaskNoteInput: document.getElementById('newTaskNoteInput'),
@@ -797,6 +806,18 @@
 
   function setView(viewName) {
     state.view = viewName;
+    try {
+      if (viewName === 'step2') {
+        localStorage.setItem('focuskeep_step2_draft', JSON.stringify({
+          totalSeconds: state.totalSeconds || 0,
+          timeIntervalSeconds: state.timeIntervalSeconds || 0,
+          pinnedEndClock: state.pinnedEndClock || '',
+          pinnedEndEpochMs: state.pinnedEndEpochMs || 0,
+        }));
+      } else {
+        localStorage.removeItem('focuskeep_step2_draft');
+      }
+    } catch (_) { }
 
     el.step1View.classList.toggle('hidden', viewName !== 'step1');
     el.step2View.classList.toggle('hidden', viewName !== 'step2');
@@ -1181,8 +1202,7 @@
         ? new Date(state.pinnedEndEpochMs)
         : new Date(now.getTime() + previewMs);
       const endStr = formatTimeInZone(endDate, state.timezone, true);
-      const sameDay = formatDateKeyInZone(now, state.timezone) === formatDateKeyInZone(endDate, state.timezone);
-      el.endTimeValue.textContent = sameDay ? endStr : `${endStr} (+1 day)`;
+      el.endTimeValue.textContent = formatEndTimeWithDate(now, endDate, endStr);
     } else {
       el.endTimeValue.textContent = '--:--:-- --';
     }
@@ -1204,9 +1224,134 @@
         el.countdownDisplay.textContent = formatClock(remainingMs);
       }
       const endStr = formatTimeInZone(endDate, state.timezone, true);
-      const sameDay = formatDateKeyInZone(now, state.timezone) === formatDateKeyInZone(endDate, state.timezone);
-      el.focusEndTimeValue.textContent = sameDay ? endStr : `${endStr} (+1 day)`;
+      el.focusEndTimeValue.textContent = formatEndTimeWithDate(now, endDate, endStr);
     }
+  }
+
+  function getLocalDateKey(dateObj) {
+    const d = dateObj instanceof Date ? dateObj : new Date(dateObj);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  function parseLocalDateKey(key) {
+    const m = String(key || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return null;
+    return new Date(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10), 0, 0, 0, 0);
+  }
+
+  function formatEndDatePillLabel(dateKey) {
+    const now = new Date();
+    const todayKey = getLocalDateKey(now);
+    const tom = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    const tomKey = getLocalDateKey(tom);
+    if (!dateKey || dateKey === todayKey) return 'Today';
+    if (dateKey === tomKey) return 'Tomorrow';
+    const d = parseLocalDateKey(dateKey);
+    if (!d) return 'Today';
+    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  }
+
+  function formatEndTimeWithDate(now, endDate, endStr) {
+    const todayKey = formatDateKeyInZone(now, state.timezone);
+    const endKey = formatDateKeyInZone(endDate, state.timezone);
+    if (todayKey === endKey) return endStr;
+    const tom = new Date(now.getTime() + 24 * 3600 * 1000);
+    if (formatDateKeyInZone(tom, state.timezone) === endKey) {
+      return `Tomorrow, ${endStr}`;
+    }
+    const shortDate = endDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: state.timezone });
+    return `${shortDate}, ${endStr}`;
+  }
+
+  function buildTargetEpochFromDateAndClock(dateKey, hhmm, allowAutoTomorrow = true) {
+    const m = String(hhmm || '').match(/^(\d{1,2}):(\d{2})$/);
+    if (!m) return null;
+    const now = new Date();
+    const todayKey = getLocalDateKey(now);
+    const base = parseLocalDateKey(dateKey) || new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    base.setHours(parseInt(m[1], 10), parseInt(m[2], 10), 0, 0);
+    let resolvedKey = getLocalDateKey(base);
+    if (base.getTime() <= now.getTime() + 5000) {
+      if (allowAutoTomorrow && (!dateKey || dateKey === todayKey)) {
+        base.setDate(base.getDate() + 1);
+        resolvedKey = getLocalDateKey(base);
+      } else {
+        return { epochMs: null, dateKey: resolvedKey, isPast: true };
+      }
+    }
+    return { epochMs: base.getTime(), dateKey: resolvedKey, isPast: false };
+  }
+
+  const _dateCalState = { onSelect: null, selectedKey: '', maxKey: '', viewYear: 0, viewMonth: 0, anchorEl: null };
+  function closeDateCalendarPopover() {
+    const pop = document.getElementById('dateCalendarPopover');
+    if (pop) pop.classList.add('hidden');
+    _dateCalState.onSelect = null;
+    _dateCalState.maxKey = '';
+    _dateCalState.anchorEl = null;
+  }
+  function renderDateCalendarGrid() {
+    const monthLbl = document.getElementById('dateCalMonthLabel');
+    const grid = document.getElementById('dateCalGrid');
+    if (!monthLbl || !grid) return;
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const todayKey = getLocalDateKey(todayStart);
+    const first = new Date(_dateCalState.viewYear, _dateCalState.viewMonth, 1);
+    monthLbl.textContent = first.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+    const startDow = first.getDay();
+    const daysInMonth = new Date(_dateCalState.viewYear, _dateCalState.viewMonth + 1, 0).getDate();
+    grid.innerHTML = '';
+    for (let i = 0; i < startDow; i++) {
+      const sp = document.createElement('span');
+      grid.appendChild(sp);
+    }
+    for (let day = 1; day <= daysInMonth; day++) {
+      const cellDate = new Date(_dateCalState.viewYear, _dateCalState.viewMonth, day);
+      const key = getLocalDateKey(cellDate);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'date-cal-day';
+      btn.textContent = String(day);
+      if (key === todayKey) btn.classList.add('is-today');
+      if (key === _dateCalState.selectedKey) btn.classList.add('is-selected');
+      const maxDate = _dateCalState.maxKey ? parseLocalDateKey(_dateCalState.maxKey) : null;
+      if (cellDate < todayStart || (maxDate && cellDate > maxDate)) {
+        btn.disabled = true;
+      } else {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const cb = _dateCalState.onSelect;
+          closeDateCalendarPopover();
+          if (typeof cb === 'function') cb(key);
+        });
+      }
+      grid.appendChild(btn);
+    }
+  }
+  function openDateCalendarPopover(anchorEl, currentKey, onSelect, maxKey = '') {
+    const pop = document.getElementById('dateCalendarPopover');
+    if (!pop || !anchorEl) return;
+    if (!pop.classList.contains('hidden') && _dateCalState.anchorEl === anchorEl) {
+      closeDateCalendarPopover();
+      return;
+    }
+    const now = new Date();
+    const cur = parseLocalDateKey(currentKey) || now;
+    _dateCalState.selectedKey = currentKey || getLocalDateKey(now);
+    _dateCalState.maxKey = maxKey || '';
+    _dateCalState.viewYear = cur.getFullYear();
+    _dateCalState.viewMonth = cur.getMonth();
+    _dateCalState.onSelect = onSelect;
+    _dateCalState.anchorEl = anchorEl;
+    renderDateCalendarGrid();
+    pop.classList.remove('hidden');
+    const rect = anchorEl.getBoundingClientRect();
+    const popW = 248;
+    const left = Math.max(8, Math.min(window.innerWidth - popW - 8, rect.right - popW));
+    const top = Math.min(window.innerHeight - 290, rect.bottom + 6);
+    pop.style.left = `${left}px`;
+    pop.style.top = `${Math.max(8, top)}px`;
   }
 
   // =========================================================================
@@ -3449,6 +3594,50 @@
       return { type: 'snooze', count };
     }
 
+    // 3.0 Set/Extend Timer End Date & Time (e.g. "extend timer to tomorrow 2 am", "set end date to December 15 at 5 pm", "add 1 day")
+    const dayDeltaMatch = t.match(/\b(add|extend|increase|push|reduce|shorten|subtract)\s+(?:timer\s+)?(?:by\s+)?(\d+|one|two|three|four|five|six|seven)\s+days?\b/);
+    if (dayDeltaMatch && !/\b(task|interval)\b/.test(t)) {
+      const wordMap = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7 };
+      const days = wordMap[dayDeltaMatch[2]] || parseInt(dayDeltaMatch[2], 10) || 0;
+      if (days > 0) {
+        const isReduce = /^(reduce|shorten|subtract)$/.test(dayDeltaMatch[1]);
+        return { type: isReduce ? 'reduce_timer' : 'extend_timer', seconds: days * 86400 };
+      }
+    }
+    if (/\b(end|timer|until|extend|set|change|move)\b/.test(t) && /\b(tomorrow|today|january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\b/.test(t) && !/\btask\b/.test(t)) {
+      const now = new Date();
+      let targetDate = null;
+      if (/\btomorrow\b/.test(t)) {
+        targetDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+      } else if (/\btoday\b/.test(t)) {
+        targetDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      } else {
+        const months = { jan: 0, january: 0, feb: 1, february: 1, mar: 2, march: 2, apr: 3, april: 3, may: 4, jun: 5, june: 5, jul: 6, july: 6, aug: 7, august: 7, sep: 8, sept: 8, september: 8, oct: 9, october: 9, nov: 10, november: 10, dec: 11, december: 11 };
+        const dm = t.match(/\b(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\s+(\d{1,2})(?:st|nd|rd|th)?\b/);
+        if (dm) {
+          const mo = months[dm[1]];
+          const dy = parseInt(dm[2], 10);
+          let yr = now.getFullYear();
+          const cand = new Date(yr, mo, dy);
+          if (cand < new Date(now.getFullYear(), now.getMonth(), now.getDate())) yr += 1;
+          targetDate = new Date(yr, mo, dy);
+        }
+      }
+      if (targetDate) {
+        const tm = t.match(/\b(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)\b/i) || t.match(/\bat\s+(\d{1,2}):(\d{2})\b/i);
+        let hhmm = '';
+        if (tm) {
+          let hh = parseInt(tm[1], 10);
+          const mm = tm[2] ? parseInt(tm[2], 10) : 0;
+          const ap = (tm[3] || '').toLowerCase().replace(/\./g, '');
+          if (ap === 'pm' && hh < 12) hh += 12;
+          if (ap === 'am' && hh === 12) hh = 0;
+          hhmm = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+        }
+        return { type: 'set_end_datetime', dateKey: getLocalDateKey(targetDate), hhmm };
+      }
+    }
+
     // 3a. Reduce / Shorten Timer (all natural phrasings: reduce, decrease, subtract, deduct, minus, take off, take away, remove, cut, trim, drop, knock off, shave off, shorten, shorter, less, earlier, pull back, bring forward)
     if (
       /\b(reduce|decrease|subtract|deduct|minus|take off|take away|remove|cut|cut down|trim|drop|knock off|shave off|shorten|shorter|less|earlier|early|pull back|bring forward)\b/.test(t) &&
@@ -3737,6 +3926,30 @@
       return;
     }
     // Instant pre-cached chat / coaching replies (0ms, zero AI call)
+    if (intent && typeof intent === 'object' && intent.type === 'set_end_datetime') {
+      const curEndMs = state.pinnedEndEpochMs > 0
+        ? state.pinnedEndEpochMs
+        : Date.now() + Math.max(0, state.totalMs - getCurrentElapsedMs());
+      const curD = new Date(curEndMs);
+      const hhmm = intent.hhmm || `${String(curD.getHours()).padStart(2, '0')}:${String(curD.getMinutes()).padStart(2, '0')}`;
+      const res = buildTargetEpochFromDateAndClock(intent.dateKey, hhmm, false);
+      if (!res || res.isPast || !res.epochMs) {
+        announce('That date and time is already in the past.', { interrupt: true, icon: '⚠️' });
+        return;
+      }
+      const deltaSec = Math.round((res.epochMs - curEndMs) / 1000);
+      state.pinnedEndClock = hhmm;
+      state.pinnedEndEpochMs = res.epochMs;
+      if (deltaSec > 0) {
+        applyExtendTimer(deltaSec);
+      } else if (deltaSec < 0) {
+        applyReduceTimer(Math.abs(deltaSec));
+      } else {
+        announce('Timer already ends at that date and time.', { interrupt: true, icon: 'ℹ️' });
+      }
+      return;
+    }
+
     if (intent && typeof intent === 'object' && intent.type === 'instant_chat') {
       state.suppressNextFollowup = true;
       announce(intent.reply, { interrupt: true, icon: '💬' });
@@ -5281,19 +5494,31 @@
     return `${rem}m`;
   }
 
-  function formatDueByDisplay(hhmm) {
+  function formatDueByDisplay(hhmm, dueDate = null) {
     if (!hhmm || !/^\d{1,2}:\d{2}$/.test(hhmm)) return '';
     const [hRaw, mRaw] = hhmm.split(':').map((x) => parseInt(x, 10));
     const ampm = hRaw >= 12 ? 'PM' : 'AM';
     const h12 = hRaw % 12 || 12;
-    return `${h12}:${String(mRaw).padStart(2, '0')} ${ampm}`;
+    const timeStr = `${h12}:${String(mRaw).padStart(2, '0')} ${ampm}`;
+    if (dueDate) {
+      const lbl = formatEndDatePillLabel(dueDate);
+      if (lbl && lbl !== 'Today') return `${lbl}, ${timeStr}`;
+    }
+    return timeStr;
   }
 
-  // Computes exact epoch ms for "HH:MM" in state.timezone (handles midnight rollover & recent past-due)
-  function getDueByEpochMs(hhmm) {
+  // Computes exact epoch ms for "HH:MM" (and optional YYYY-MM-DD dueDate) in state.timezone
+  function getDueByEpochMs(hhmm, dueDate = null) {
     if (!hhmm || !/^\d{1,2}:\d{2}$/.test(hhmm)) return null;
     try {
       const [targetH, targetM] = hhmm.split(':').map((x) => parseInt(x, 10));
+      if (dueDate) {
+        const d = parseLocalDateKey(dueDate);
+        if (d) {
+          d.setHours(targetH, targetM, 0, 0);
+          return d.getTime();
+        }
+      }
       const now = new Date();
       const parts = new Intl.DateTimeFormat('en-US', {
         timeZone: state.timezone,
@@ -5314,10 +5539,10 @@
     }
   }
 
-  function isDueByInPast(hhmm) {
+  function isDueByInPast(hhmm, dueDate = null) {
     if (!hhmm) return false;
-    const dueMs = getDueByEpochMs(hhmm);
-    return dueMs !== null && dueMs <= Date.now();
+    const ms = getDueByEpochMs(hhmm, dueDate);
+    return ms !== null && ms <= Date.now() + 5000;
   }
 
   function getMainDeadlineEpochMs() {
@@ -5342,9 +5567,12 @@
     return formatTimeInZone(new Date(mainEndMs), state.timezone, false);
   }
 
-  function isDueByAfterMainDeadline() {
-    // Deadlines after the main timer end time are allowed — they appear after the Timer End dotted line on the calendar.
-    return false;
+  function isDueByAfterMainDeadline(hhmm, dueDate = null) {
+    if (!hhmm) return false;
+    const mainEndMs = getMainDeadlineEpochMs();
+    if (!mainEndMs) return false;
+    const dueMs = getDueByEpochMs(hhmm, dueDate);
+    return dueMs !== null && dueMs > mainEndMs + 5000;
   }
 
   function computeTaskSchedule() {
@@ -5384,7 +5612,7 @@
       const estMs = task.estMinutes ? task.estMinutes * 60000 : 0;
       const spentMs = task.spentMs || 0;
       const remEstMs = estMs > 0 ? Math.max(0, estMs - (idx === 0 ? spentMs : 0)) : 0;
-      const dueMs = task.dueBy ? getDueByEpochMs(task.dueBy) : null;
+      const dueMs = task.dueBy ? getDueByEpochMs(task.dueBy, task.dueDate || null) : null;
       currentGroup.push({ task, idx, estMs, spentMs, remEstMs, dueMs, isFlexible: estMs === 0 });
       if (dueMs !== null) {
         groups.push({ entries: currentGroup, targetEndMs: dueMs, isDeadlineGate: true, gateTask: task });
@@ -7843,7 +8071,7 @@
       const lateMin = isLate ? Math.max(1, Math.round(schedItem.lateByMs / 60000)) : 0;
       const dueStatus = task.completed ? '' : isLate ? ` · +${formatEstMinutes(lateMin)} late` : '';
       badges.push(
-        `<span class="task-time-pill due ${isLate ? 'late' : ''}" style="cursor:pointer" data-ui-tip="Click to edit deadline">${iconClock} By ${formatDueByDisplay(task.dueBy)}${dueStatus}</span>`
+        `<span class="task-time-pill due ${isLate ? 'late' : ''}" style="cursor:pointer" data-ui-tip="Click to edit deadline">${iconClock} By ${formatDueByDisplay(task.dueBy, task.dueDate || null)}${dueStatus}</span>`
       );
     }
 
@@ -7903,6 +8131,8 @@
         <label class="task-time-opt"><span>⏱ min</span><input type="number" min="1" max="600" class="task-opt-num inline-est-input" value="${task.estMinutes || ''}" placeholder="--" /></label>
         <button type="button" class="task-time-opt clock-picker-trigger inline-due-btn"><span>🕒 By</span><span class="clock-picker-value inline-due-display ${task.dueBy ? '' : 'is-placeholder'}">${task.dueBy ? formatDueByDisplay(task.dueBy) : 'Pick time'}</span></button>
         <input type="hidden" class="inline-due-input" value="${task.dueBy || ''}" />
+        <button type="button" class="task-time-opt date-picker-trigger inline-due-date-btn" aria-label="Deadline date"><span class="inline-due-date-display">${formatEndDatePillLabel(task.dueDate || getLocalDateKey(new Date()))}</span></button>
+        <input type="hidden" class="inline-due-date-input" value="${task.dueDate || ''}" />
         <button type="button" class="task-icon-btn inline-time-clear" data-ui-tip="Clear time & deadline" aria-label="Clear time and deadline">${iconClose}</button>
       </div>
     `;
@@ -8035,21 +8265,25 @@
     const commitInlineTime = () => {
       const estVal = parseInt(li.querySelector('.inline-est-input').value, 10);
       const dueVal = (li.querySelector('.inline-due-input').value || '').trim();
-      if (dueVal && isDueByInPast(dueVal)) {
-        showToast(`Deadline ${formatDueByDisplay(dueVal)} has already passed. Please choose a future time.`, '⚠️');
+      const dueDateEl = li.querySelector('.inline-due-date-input');
+      const dueDateVal = dueDateEl ? (dueDateEl.value || '').trim() : '';
+      if (dueVal && isDueByInPast(dueVal, dueDateVal || null)) {
+        showToast(`Deadline ${formatDueByDisplay(dueVal, dueDateVal || null)} has already passed. Please choose a future time.`, '⚠️');
         return false;
       }
-      if (dueVal && isDueByAfterMainDeadline(dueVal)) {
-        showToast(`Deadline ${formatDueByDisplay(dueVal)} cannot be after the main deadline (${formatMainDeadlineDisplay()}).`, '⚠️');
+      if (dueVal && isDueByAfterMainDeadline(dueVal, dueDateVal || null)) {
+        showToast(`Deadline ${formatDueByDisplay(dueVal, dueDateVal || null)} cannot be after the main timer ends.`, '⚠️');
         return false;
       }
       const newEst = estVal > 0 ? estVal : null;
       const newDue = dueVal || null;
-      if (task.estMinutes === newEst && (task.dueBy || null) === newDue) {
+      const newDueDate = newDue ? (dueDateVal || getLocalDateKey(new Date())) : null;
+      if (task.estMinutes === newEst && (task.dueBy || null) === newDue && (task.dueDate || null) === newDueDate) {
         return true;
       }
       task.estMinutes = newEst;
       task.dueBy = newDue;
+      task.dueDate = newDueDate;
       task.notifiedOvertime = false;
       task.notifiedBehindTimer = false;
       task.notifiedDeadlineSoon = false;
@@ -8065,6 +8299,24 @@
     editorEl._commitInlineTime = commitInlineTime;
 
     const inlineDueBtn = li.querySelector('.inline-due-btn');
+    const inlineDueDateBtn = li.querySelector('.inline-due-date-btn');
+    const inlineDueDateInput = li.querySelector('.inline-due-date-input');
+    const inlineDueDateDisp = li.querySelector('.inline-due-date-display');
+    if (inlineDueDateBtn && inlineDueDateInput) {
+      inlineDueDateBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const curKey = inlineDueDateInput.value || getLocalDateKey(new Date());
+        const mainEndMs = getMainDeadlineEpochMs();
+        const maxKey = mainEndMs ? getLocalDateKey(new Date(mainEndMs)) : '';
+        openDateCalendarPopover(inlineDueDateBtn, curKey, (pickedKey) => {
+          inlineDueDateInput.value = pickedKey;
+          if (inlineDueDateDisp) inlineDueDateDisp.textContent = formatEndDatePillLabel(pickedKey);
+          if ((li.querySelector('.inline-due-input').value || '').trim()) {
+            commitInlineTime();
+          }
+        });
+      });
+    }
     const inlineDueInput = li.querySelector('.inline-due-input');
     if (inlineDueBtn && inlineDueInput && typeof window.__enhanceInlineClockField === 'function') {
       window.__enhanceInlineClockField(inlineDueBtn, inlineDueInput, 'SELECT DEADLINE', () => {
@@ -8316,15 +8568,16 @@
     renderParallelStrip();
   }
 
-  function addTask(title, estMinutes = null, dueBy = null, description = '') {
+  function addTask(title, estMinutes = null, dueBy = null, description = '', dueDate = null) {
     const clean = title.trim();
     if (!clean) return false;
-    if (dueBy && isDueByInPast(dueBy)) {
-      showToast(`Deadline ${formatDueByDisplay(dueBy)} has already passed. Please choose a future time.`, '⚠️');
+    const resolvedDueDate = dueBy ? (dueDate || getLocalDateKey(new Date())) : null;
+    if (dueBy && isDueByInPast(dueBy, resolvedDueDate)) {
+      showToast(`Deadline ${formatDueByDisplay(dueBy, resolvedDueDate)} has already passed. Please choose a future time.`, '⚠️');
       return false;
     }
-    if (dueBy && isDueByAfterMainDeadline(dueBy)) {
-      showToast(`Deadline ${formatDueByDisplay(dueBy)} cannot be after the main deadline (${formatMainDeadlineDisplay()}).`, '⚠️');
+    if (dueBy && isDueByAfterMainDeadline(dueBy, resolvedDueDate)) {
+      showToast(`Deadline ${formatDueByDisplay(dueBy, resolvedDueDate)} cannot be after the main timer ends.`, '⚠️');
       return false;
     }
     // Reverse Imaging flow: newly added tasks go at the top (working backwards from the end goal)
@@ -8335,6 +8588,7 @@
       completed: false,
       estMinutes: estMinutes > 0 ? Math.round(estMinutes) : null,
       dueBy: dueBy || null,
+      dueDate: resolvedDueDate,
       spentMs: 0,
     });
     saveTasks();
@@ -9640,12 +9894,78 @@
     };
     updateTargetEndClockDisplay(state.pinnedEndClock || (el.targetEndClockInput ? el.targetEndClockInput.value : ''));
 
+    const updateTargetEndDateDisplay = (dateKey) => {
+      if (el.targetEndDateInput) el.targetEndDateInput.value = dateKey || '';
+      if (el.targetEndDateDisplay) el.targetEndDateDisplay.textContent = formatEndDatePillLabel(dateKey);
+    };
+    updateTargetEndDateDisplay(state.pinnedEndEpochMs > 0 ? getLocalDateKey(new Date(state.pinnedEndEpochMs)) : getLocalDateKey(new Date()));
+
+    if (el.targetEndDateBtn) {
+      el.targetEndDateBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const curKey = (el.targetEndDateInput && el.targetEndDateInput.value) || getLocalDateKey(new Date());
+        openDateCalendarPopover(el.targetEndDateBtn, curKey, (pickedKey) => {
+          updateTargetEndDateDisplay(pickedKey);
+          if (el.targetEndClockInput && el.targetEndClockInput.value) {
+            el.targetEndClockInput.dispatchEvent(new Event('change'));
+          }
+        });
+      });
+    }
+
+    const calPrevBtn = document.getElementById('dateCalPrevBtn');
+    const calNextBtn = document.getElementById('dateCalNextBtn');
+    const calTodayBtn = document.getElementById('dateCalTodayBtn');
+    const calTomBtn = document.getElementById('dateCalTomorrowBtn');
+    if (calPrevBtn) {
+      calPrevBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        _dateCalState.viewMonth -= 1;
+        if (_dateCalState.viewMonth < 0) { _dateCalState.viewMonth = 11; _dateCalState.viewYear -= 1; }
+        renderDateCalendarGrid();
+      });
+    }
+    if (calNextBtn) {
+      calNextBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        _dateCalState.viewMonth += 1;
+        if (_dateCalState.viewMonth > 11) { _dateCalState.viewMonth = 0; _dateCalState.viewYear += 1; }
+        renderDateCalendarGrid();
+      });
+    }
+    if (calTodayBtn) {
+      calTodayBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const key = getLocalDateKey(new Date());
+        const cb = _dateCalState.onSelect;
+        closeDateCalendarPopover();
+        if (typeof cb === 'function') cb(key);
+      });
+    }
+    if (calTomBtn) {
+      calTomBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const now = new Date();
+        const key = getLocalDateKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1));
+        const cb = _dateCalState.onSelect;
+        closeDateCalendarPopover();
+        if (typeof cb === 'function') cb(key);
+      });
+    }
+    document.addEventListener('click', (e) => {
+      const pop = document.getElementById('dateCalendarPopover');
+      if (pop && !pop.classList.contains('hidden') && !pop.contains(e.target) && (!_dateCalState.anchorEl || !_dateCalState.anchorEl.contains(e.target))) {
+        closeDateCalendarPopover();
+      }
+    });
+
     [el.totalHoursInput, el.totalMinutesInput, el.totalSecondsInput].forEach((inp) => {
       inp.addEventListener('input', () => {
         state.pinnedEndClock = '';
         state.pinnedEndEpochMs = 0;
         if (el.targetEndClockInput) el.targetEndClockInput.value = '';
         updateTargetEndClockDisplay('');
+        updateTargetEndDateDisplay(getLocalDateKey(new Date()));
         const sec = getHmsSeconds(el.totalHoursInput, el.totalMinutesInput, el.totalSecondsInput);
         suggestDefaultIntervalIfZero(sec);
         updateLiveClockAndEndTime();
@@ -9661,17 +9981,16 @@
           state.pinnedEndEpochMs = 0;
           return;
         }
-        let targetMs = getDueByEpochMs(hhmm);
-        if (!targetMs) return;
-        // Snap cleanly to :00 seconds of the chosen minute
-        targetMs = Math.floor(targetMs / 60000) * 60000;
-        let diffSec = Math.round((targetMs - Date.now()) / 1000);
-        if (diffSec <= 0) {
-          targetMs += 24 * 3600 * 1000;
-          diffSec = Math.round((targetMs - Date.now()) / 1000);
+        const dateKey = (el.targetEndDateInput && el.targetEndDateInput.value) || getLocalDateKey(new Date());
+        const res = buildTargetEpochFromDateAndClock(dateKey, hhmm, true);
+        if (!res || !res.epochMs) {
+          showToast('Selected date & time is in the past.', '⚠️');
+          return;
         }
+        updateTargetEndDateDisplay(res.dateKey);
+        const diffSec = Math.round((res.epochMs - Date.now()) / 1000);
         state.pinnedEndClock = hhmm;
-        state.pinnedEndEpochMs = targetMs;
+        state.pinnedEndEpochMs = res.epochMs;
         setHmsInputs(el.totalHoursInput, el.totalMinutesInput, el.totalSecondsInput, diffSec);
         suggestDefaultIntervalIfZero(diffSec);
         updateLiveClockAndEndTime();
@@ -10219,6 +10538,20 @@
       );
     }
 
+    const updateAdjustEndDateDisplay = (dateKey) => {
+      if (el.adjustEndDateInput) el.adjustEndDateInput.value = dateKey || '';
+      if (el.adjustEndDateDisplay) el.adjustEndDateDisplay.textContent = formatEndDatePillLabel(dateKey);
+    };
+    if (el.adjustEndDateBtn) {
+      el.adjustEndDateBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const curKey = (el.adjustEndDateInput && el.adjustEndDateInput.value) || getLocalDateKey(new Date());
+        openDateCalendarPopover(el.adjustEndDateBtn, curKey, (pickedKey) => {
+          updateAdjustEndDateDisplay(pickedKey);
+        });
+      });
+    }
+
     if (el.adjustModeDurationBtn && el.adjustModeClockBtn && el.adjustDurationPanel && el.adjustClockPanel) {
       const setAdjustTab = (mode) => {
         const isClock = mode === 'clock';
@@ -10236,6 +10569,7 @@
           const d = new Date(curEndMs);
           const hhmm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
           el.adjustEndClockInput.value = hhmm;
+          updateAdjustEndDateDisplay(getLocalDateKey(d));
           if (adjustClockFieldWrap && adjustClockFieldWrap._syncFromValue) {
             adjustClockFieldWrap._syncFromValue(hhmm);
           }
@@ -10248,27 +10582,27 @@
     if (el.applyAdjustClockBtn && el.adjustEndClockInput) {
       el.applyAdjustClockBtn.addEventListener('click', () => {
         const val = (el.adjustEndClockInput.value || '').trim();
-        const m = val.match(/^(\d{1,2}):(\d{2})$/);
-        if (!m) {
+        const dateKey = (el.adjustEndDateInput && el.adjustEndDateInput.value) || getLocalDateKey(new Date());
+        const res = buildTargetEpochFromDateAndClock(dateKey, val, true);
+        if (!res) {
           showToast('Please select a valid end time.', '⚠️');
           return;
         }
-        const now = new Date();
-        const target = new Date(now.getFullYear(), now.getMonth(), now.getDate(), parseInt(m[1], 10), parseInt(m[2], 10), 0, 0);
-        if (target.getTime() <= now.getTime() + 5000) {
-          // If the chosen time is already in the past today, assume tomorrow
-          target.setDate(target.getDate() + 1);
+        if (res.isPast || !res.epochMs) {
+          showToast('Selected date & time is in the past.', '⚠️');
+          return;
         }
+        updateAdjustEndDateDisplay(res.dateKey);
         const elapsedMs = getCurrentElapsedMs();
         const currentEndMs = Date.now() + Math.max(0, state.totalMs - elapsedMs);
-        const deltaSec = Math.round((target.getTime() - currentEndMs) / 1000);
+        const deltaSec = Math.round((res.epochMs - currentEndMs) / 1000);
         if (Math.abs(deltaSec) < 5) {
           showToast('Timer already ends at that time.', 'ℹ️');
           return;
         }
         el.intervalsPopover.classList.add('hidden');
         state.pinnedEndClock = val;
-        state.pinnedEndEpochMs = target.getTime();
+        state.pinnedEndEpochMs = res.epochMs;
         if (deltaSec > 0) {
           applyExtendTimer(deltaSec);
         } else {
@@ -10572,16 +10906,32 @@
       updateAiBrainUI();
     });
 
+    if (el.newTaskDueDateBtn && el.newTaskDueDateInput) {
+      el.newTaskDueDateBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const curKey = el.newTaskDueDateInput.value || getLocalDateKey(new Date());
+        const mainEndMs = getMainDeadlineEpochMs();
+        const maxKey = mainEndMs ? getLocalDateKey(new Date(mainEndMs)) : '';
+        openDateCalendarPopover(el.newTaskDueDateBtn, curKey, (pickedKey) => {
+          el.newTaskDueDateInput.value = pickedKey;
+          if (el.newTaskDueDateDisplay) el.newTaskDueDateDisplay.textContent = formatEndDatePillLabel(pickedKey);
+        }, maxKey);
+      });
+    }
+
     // Step 2 Task Form
     el.addTaskForm.addEventListener('submit', (e) => {
       e.preventDefault();
       const est = el.newTaskEstInput ? parseInt(el.newTaskEstInput.value, 10) : null;
       const due = el.newTaskDueInput ? (el.newTaskDueInput.value || '').trim() : null;
+      const dueDate = el.newTaskDueDateInput ? (el.newTaskDueDateInput.value || '').trim() : null;
       const desc = el.newTaskNoteInput ? el.newTaskNoteInput.value : '';
-      if (addTask(el.newTaskInput.value, est > 0 ? est : null, due || null, desc)) {
+      if (addTask(el.newTaskInput.value, est > 0 ? est : null, due || null, desc, dueDate || null)) {
         el.newTaskInput.value = '';
         if (el.newTaskEstInput) el.newTaskEstInput.value = '';
         if (el.newTaskDueInput) el.newTaskDueInput.value = '';
+        if (el.newTaskDueDateInput) el.newTaskDueDateInput.value = '';
+        if (el.newTaskDueDateDisplay) el.newTaskDueDateDisplay.textContent = 'Today';
         if (el.newTaskNoteInput) el.newTaskNoteInput.value = '';
         if (el.newTaskNoteWrap) el.newTaskNoteWrap.classList.add('hidden');
         if (el.newTaskNoteBtn) {
@@ -12021,23 +12371,6 @@
         { root: 43, notes: [50, 55, 59, 64, 66] }, // Gmaj9
         { root: 45, notes: [52, 57, 62, 64, 69] }, // Asus4
       ],
-      melodyScale: [62, 64, 66, 69, 71, 73, 74, 76, 78],
-    },
-    peak_gamma: {
-      id: 'peak_gamma',
-      name: 'Peak Gamma',
-      hz: 40,
-      shortLabel: '40 Hz',
-      bpm: 102,
-      brightness: 2650,
-      pluckBrightness: 3400,
-      reverbMix: 0.30,
-      delayMix: 0.26,
-      binauralMix: 0.042,
-      shimmerModDepth: 0.03,
-      arpDensity: 0.82,
-      melodyDensity: 0.42,
-      // Crisp, uplifting E Minor / G Major driving focus progression (8 bars)
       chords: [
         { root: 40, notes: [52, 59, 62, 66, 67] }, // Em9
         { root: 48, notes: [55, 60, 64, 67, 71] }, // Cmaj7
@@ -12833,7 +13166,39 @@
     if (state.status === 'running') {
       saveTasks();
       saveActiveSessionSnapshot();
+    } else if (state.view === 'step2') {
+      saveTasks();
+      try {
+        localStorage.setItem('focuskeep_step2_draft', JSON.stringify({
+          totalSeconds: state.totalSeconds || 0,
+          timeIntervalSeconds: state.timeIntervalSeconds || 0,
+          pinnedEndClock: state.pinnedEndClock || '',
+          pinnedEndEpochMs: state.pinnedEndEpochMs || 0,
+        }));
+      } catch (_) { }
     }
   });
   restoreActiveSessionIfAny();
+  if (state.status === 'idle') {
+    try {
+      const rawDraft = localStorage.getItem('focuskeep_step2_draft');
+      if (rawDraft) {
+        const draft = JSON.parse(rawDraft);
+        const nowMs = Date.now();
+        let secs = Number(draft.totalSeconds) || 0;
+        if (draft.pinnedEndEpochMs && draft.pinnedEndEpochMs > nowMs + 5000) {
+          state.pinnedEndEpochMs = Number(draft.pinnedEndEpochMs);
+          state.pinnedEndClock = String(draft.pinnedEndClock || '');
+          secs = Math.max(1, Math.round((state.pinnedEndEpochMs - nowMs) / 1000));
+        }
+        if (secs > 0) {
+          state.totalSeconds = secs;
+          state.timeIntervalSeconds = Number(draft.timeIntervalSeconds) || 0;
+          setHmsInputs(el.totalHoursInput, el.totalMinutesInput, el.totalSecondsInput, state.totalSeconds);
+          setHmsInputs(el.timeIntHoursInput, el.timeIntMinutesInput, el.timeIntSecondsInput, state.timeIntervalSeconds);
+          setView('step2');
+        }
+      }
+    } catch (_) { }
+  }
 })();

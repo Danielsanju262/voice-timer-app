@@ -202,9 +202,13 @@
         </div>
         <div id="adjustClockPanel" class="popover-inline-row hidden">
           <input id="adjustEndClockInput" type="hidden" value="" />
+          <input id="adjustEndDateInput" type="hidden" value="" />
           <button id="adjustEndClockBtn" type="button" class="adjust-clock-input flex-1" style="display:flex;align-items:center;justify-content:space-between;cursor:pointer;" aria-label="Pick new timer end time">
             <span id="adjustEndClockDisplay">Pick time</span>
             <svg class="mono-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
+          </button>
+          <button id="adjustEndDateBtn" type="button" class="adjust-clock-input date-picker-trigger" style="cursor:pointer;white-space:nowrap;" aria-label="Pick new timer end date">
+            <span id="adjustEndDateDisplay">Today</span>
           </button>
           <button id="applyAdjustClockBtn" class="btn btn-primary btn-sm" type="button">Set End Time</button>
         </div>
@@ -491,11 +495,17 @@
               <span class="hms-suffix">s</span>
             </label>
           </div>
-          <button id="targetEndClockBtn" type="button" class="task-time-opt clock-picker-trigger" style="margin-top: 8px; width: 100%; justify-content: space-between;" aria-label="Set timer to end at a specific clock time">
-            <span>🕒 Or End At (Clock)</span>
-            <span id="targetEndClockDisplay" class="clock-picker-value">Pick time</span>
-          </button>
+          <div class="clock-date-row" style="display:flex;gap:6px;margin-top:8px;align-items:stretch;">
+            <button id="targetEndClockBtn" type="button" class="task-time-opt clock-picker-trigger" style="flex:1;justify-content:space-between;" aria-label="Set timer to end at a specific clock time">
+              <span>🕒 Or End At (Clock)</span>
+              <span id="targetEndClockDisplay" class="clock-picker-value">Pick time</span>
+            </button>
+            <button id="targetEndDateBtn" type="button" class="task-time-opt date-picker-trigger" aria-label="Pick timer end date">
+              <span id="targetEndDateDisplay">Today</span>
+            </button>
+          </div>
           <input id="targetEndClockInput" type="hidden" />
+          <input id="targetEndDateInput" type="hidden" />
         </div>
 
         <div class="field-group">
@@ -605,6 +615,10 @@
                 <span id="newTaskDueDisplay" class="clock-picker-value is-placeholder"></span>
               </button>
               <input id="newTaskDueInput" type="hidden" />
+              <button id="newTaskDueDateBtn" type="button" class="inline-pill-opt date-picker-trigger" title="Deadline date" aria-label="Deadline date">
+                <span id="newTaskDueDateDisplay">Today</span>
+              </button>
+              <input id="newTaskDueDateInput" type="hidden" />
               <button id="newTaskNoteBtn" type="button" class="inline-pill-opt task-note-toggle-btn icon-only-pill" title="Add task note (Shift+Enter)" aria-label="Add task note" aria-expanded="false" aria-controls="newTaskNoteWrap">
                 <svg class="mono-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
               </button>
@@ -1088,6 +1102,23 @@
   <!-- Custom Focus Keep Hover Card for Schedule Blocks -->
   <div id="scheduleHoverCard" class="sched-hover-card hidden" role="tooltip"></div>
 
-  <script src="/app.js?v=113"></script>
+  <!-- Reusable Mini Calendar Popover for End Date Selection -->
+  <div id="dateCalendarPopover" class="date-cal-popover hidden" role="dialog" aria-label="Select end date">
+    <div class="date-cal-header">
+      <button id="dateCalPrevBtn" type="button" class="date-cal-nav" aria-label="Previous month">&lsaquo;</button>
+      <span id="dateCalMonthLabel" class="date-cal-month"></span>
+      <button id="dateCalNextBtn" type="button" class="date-cal-nav" aria-label="Next month">&rsaquo;</button>
+    </div>
+    <div class="date-cal-weekdays">
+      <span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span>
+    </div>
+    <div id="dateCalGrid" class="date-cal-grid"></div>
+    <div class="date-cal-footer">
+      <button id="dateCalTodayBtn" type="button" class="date-cal-quick">Today</button>
+      <button id="dateCalTomorrowBtn" type="button" class="date-cal-quick">Tomorrow</button>
+    </div>
+  </div>
+
+  <script src="/app.js?v=114"></script>
 </body>
 </html>

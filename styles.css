@@ -498,7 +498,7 @@ h1, h2, h3 {
 
 .step-container {
   width: 100%;
-  max-width: 640px;
+  max-width: min(1280px, 94vw);
   margin: 0 auto;
   padding: 28px 20px 56px;
   display: flex;
@@ -1028,7 +1028,7 @@ h1, h2, h3 {
 
 .focus-content {
   width: 100%;
-  max-width: 660px;
+  max-width: min(1280px, 94vw);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -2137,6 +2137,24 @@ body.glance-mode .btn-ghost {
   padding-top: 8px;
   border-top: 1px dashed var(--border);
   width: 100%;
+}
+
+.task-inline-time-editor .task-time-opt,
+.task-inline-time-editor .inline-clock-box {
+  font-size: 11.5px;
+  padding: 3px 8px;
+  min-height: 26px;
+  height: 26px;
+}
+
+.task-inline-time-editor .task-opt-num {
+  font-size: 11.5px;
+  width: 34px;
+}
+
+.task-inline-time-editor .date-picker-trigger {
+  min-width: 58px;
+  font-size: 11.5px;
 }
 
 .focus-task-tracker {
@@ -6345,4 +6363,118 @@ body:has(.modal-backdrop:not(.hidden)) {
   background: var(--accent);
   color: #ffffff;
   border-color: var(--accent);
+}
+
+/* =========================================================================
+   Date Picker Pill & Clean Mini Calendar Popover
+   ========================================================================= */
+.date-picker-trigger {
+  min-width: 72px;
+  justify-content: center;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.date-cal-popover {
+  position: fixed;
+  z-index: 10020;
+  width: 248px;
+  background: #ffffff;
+  border: 1px solid #dadce0;
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+  padding: 10px;
+  user-select: none;
+}
+.date-cal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.date-cal-month {
+  font-size: 13px;
+  font-weight: 700;
+  color: #202124;
+}
+.date-cal-nav {
+  width: 26px;
+  height: 26px;
+  border: none;
+  background: #f1f3f4;
+  color: #3c4043;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.date-cal-nav:hover {
+  background: #e8eaed;
+}
+.date-cal-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  text-align: center;
+  font-size: 11px;
+  font-weight: 600;
+  color: #5f6368;
+  margin-bottom: 4px;
+}
+.date-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+}
+.date-cal-day {
+  height: 30px;
+  border: none;
+  background: transparent;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #202124;
+  cursor: pointer;
+}
+.date-cal-day:hover:not(:disabled) {
+  background: #e8f0fe;
+  color: #1a73e8;
+}
+.date-cal-day.is-today {
+  border: 1px solid #1a73e8;
+  color: #1a73e8;
+  font-weight: 700;
+}
+.date-cal-day.is-selected {
+  background: #1a73e8;
+  color: #ffffff;
+  font-weight: 700;
+}
+.date-cal-day:disabled {
+  color: #bdc1c6;
+  cursor: not-allowed;
+}
+.date-cal-footer {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid #f1f3f4;
+}
+.date-cal-quick {
+  flex: 1;
+  border: 1px solid #dadce0;
+  background: #f8f9fa;
+  color: #3c4043;
+  border-radius: 6px;
+  padding: 5px 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.date-cal-quick:hover {
+  background: #e8f0fe;
+  border-color: #1a73e8;
+  color: #1a73e8;
 }
