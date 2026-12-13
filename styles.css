@@ -6721,17 +6721,17 @@ button:disabled,
   display: none !important;
 }
 
-/* Remove horizontal scrollbars and ensure enough width across all dropdown popovers */
-.popover {
+/* Remove horizontal scrollbars and ensure enough width across dropdown popovers (excluding #liveTasksPopover) */
+.popover:not(#liveTasksPopover) {
   width: 380px;
   max-width: calc(100vw - 24px);
   box-sizing: border-box;
   overflow-x: hidden !important;
 }
-.popover-wide {
+.popover-wide:not(#liveTasksPopover) {
   width: 460px;
 }
-.popover * {
+.popover:not(#liveTasksPopover) * {
   box-sizing: border-box;
   overflow-x: hidden !important;
 }
