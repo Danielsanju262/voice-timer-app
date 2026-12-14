@@ -7081,13 +7081,13 @@
 
   function getSavedTimelineHeightPx(contentHeightPx = 0) {
     try {
-      const h = parseInt(localStorage.getItem('focuskeep_timeline_height_px') || '0', 10);
+      const h = parseInt(localStorage.getItem('focuskeep_timeline_manual_height_px') || '0', 10);
       if (h >= 100 && h <= 900) return h;
     } catch (_) { }
     if (contentHeightPx > 0) {
       return Math.min(340, Math.max(120, Math.round(contentHeightPx + 42)));
     }
-    return 160;
+    return 150;
   }
 
   function wireTimelineHeightResizer(containerEl) {
@@ -7105,7 +7105,7 @@
       const onMove = (ev) => {
         lastH = Math.max(100, Math.min(900, Math.round(startH + (ev.clientY - startY))));
         vp.style.height = `${lastH}px`;
-        try { localStorage.setItem('focuskeep_timeline_height_px', String(lastH)); } catch (_) { }
+        try { localStorage.setItem('focuskeep_timeline_manual_height_px', String(lastH)); } catch (_) { }
       };
       const onUp = () => {
         _hcalPointerDown = false;
@@ -7113,7 +7113,7 @@
         window.removeEventListener('pointerup', onUp);
         window.removeEventListener('pointercancel', onUp);
         window.removeEventListener('blur', onUp);
-        try { localStorage.setItem('focuskeep_timeline_height_px', String(lastH)); } catch (_) { }
+        try { localStorage.setItem('focuskeep_timeline_manual_height_px', String(lastH)); } catch (_) { }
       };
       window.addEventListener('pointermove', onMove);
       window.addEventListener('pointerup', onUp);
