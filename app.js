@@ -6736,6 +6736,12 @@
     let cursorMs = sessionStartMs;
 
     items.forEach((it, idx) => {
+      if (it.dueMs !== null && !it.task.estMinutes) {
+        if (it.dueMs > cursorMs) {
+          cursorMs = it.dueMs;
+        }
+        return;
+      }
       const rawAllocMs = Math.max(0, it.allocatedMs || 0);
       const dur = rawAllocMs > 0 ? Math.max(60000, rawAllocMs) : 0;
       const startMs = cursorMs;
