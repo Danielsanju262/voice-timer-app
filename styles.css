@@ -6710,11 +6710,11 @@ button:disabled,
   max-width: calc(100vw - 24px) !important;
   max-height: none !important;
   overflow: hidden !important;
-  overflow-x: hidden !important;
+  overflow-x: auto !important;
   overflow-y: hidden !important;
 }
 #focusMusicPopover * {
-  overflow-x: hidden !important;
+  overflow-x: auto !important;
 }
 #focusMusicPopover::-webkit-scrollbar,
 #focusMusicPopover *::-webkit-scrollbar {
@@ -6726,6 +6726,13 @@ button:disabled,
   width: 380px;
   max-width: calc(100vw - 24px);
   box-sizing: border-box;
+  overflow-x: hidden !important;
+}
+#voiceSettingsPopover {
+  width: 460px;
+  overflow-x: hidden !important;
+}
+#voiceSettingsPopover .popover-body {
   overflow-x: hidden !important;
 }
 .popover-wide:not(#liveTasksPopover) {

@@ -91,7 +91,7 @@
     announceItems: {
       remaining: true,
       elapsed: false,
-      currentTask: true,
+      currentTask: false,
       taskCount: false,
       nextDeadline: false,
     },
@@ -109,7 +109,7 @@
     timedPauseEndMs: 0,
     timedPauseNextAnnounceMs: 0,
     timedPauseHandle: null,
-    pauseAnnounceIntervalSec: 60,
+    pauseAnnounceIntervalSec: 0,
     nextTimeAnnounceMs: 0,
     halfwayAnnounced: false,
     finalMinuteAnnounced: false,
@@ -118,7 +118,6 @@
     timerWorker: null,
     wakeLock: null,
     pipWindow: null,
-    glanceMode: false,
     lastFaviconKey: '',
 
     // Reflection notes attached to current session
@@ -127,6 +126,7 @@
 
     // Voice Command 10s Confirmation modal state
     cmdConfirmOpen: false,
+    cmdConfirmNoTimeout: false,
     cmdConfirmAction: null,
     cmdConfirmTaskId: null,
     cmdConfirmPayload: null,
@@ -200,7 +200,6 @@
 
     // Multi-screen & Popover 1: Live Tasks
     pipTimerBtn: document.getElementById('pipTimerBtn'),
-    glanceModeBtn: document.getElementById('glanceModeBtn'),
     liveTasksBtn: document.getElementById('liveTasksBtn'),
     liveTasksPopover: document.getElementById('liveTasksPopover'),
     closeLiveTasksPopover: document.getElementById('closeLiveTasksPopover'),
@@ -577,10 +576,18 @@
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (data && typeof data === 'object') {
-          state.learned = {
-            exact: data.exact || {},
-            templates: Array.isArray(data.templates) ? data.templates : [],
-          };
+          const exactIn = data.exact && typeof data.exact === 'object' ? data.exact : {};
+          const exact = {};
+          Object.keys(exactIn).forEach((phrase) => {
+            const entry = exactIn[phrase];
+            if (entry && entry.action && !isUnsafeLearnedPhrase(phrase, entry.action)) {
+              exact[phrase] = entry;
+            }
+          });
+          const templates = (Array.isArray(data.templates) ? data.templates : []).filter(
+            (tpl) => tpl && !isUnsafeLearnedTemplate(tpl)
+          );
+          state.learned = { exact, templates };
         }
       })
       .catch(() => { });
@@ -628,6 +635,45 @@
     return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   }
 
+  const LEARNED_ALLOWED_ONE_WORD = new Set(['pause', 'resume', 'continue', 'unpause', 'freeze']);
+  const LEARNED_BLOCKED_EXACT = new Set([
+    'stop', 'end', 'yes', 'no', 'ok', 'okay', 'yeah', 'yep', 'yup', 'nope',
+    'complete', 'done', 'current', 'timer', 'jerry', 'danny',
+    'hey jerry', 'hi jerry', 'yes danny', 'yes jerry',
+  ]);
+
+  function isUnsafeLearnedPhrase(norm, action) {
+    const phrase = normalizeLearnedPhrase(norm);
+    if (!phrase) return true;
+    const words = phrase.split(' ').filter(Boolean);
+    if (!words.length) return true;
+    if (LEARNED_BLOCKED_EXACT.has(phrase)) return true;
+    if (words.length === 1 && !LEARNED_ALLOWED_ONE_WORD.has(phrase)) return true;
+    if (/^(yes|yeah|yep|yup|ok|okay)\s+\w+$/.test(phrase)) return true;
+    const uname = normalizeLearnedPhrase(state.userName || '');
+    if (uname && (phrase === uname || phrase === `yes ${uname}` || phrase.startsWith(`yes ${uname} `))) {
+      if (action === 'complete_current' || action === 'complete_all' || action === 'end' || words.length <= 3) {
+        return true;
+      }
+    }
+    if (action === 'end' && !/\btimer\b|\bsession\b/.test(phrase)) return true;
+    if (action === 'complete_current' && words.length <= 2 && !/\b(task|done|finished|complete)\b/.test(phrase)) {
+      return true;
+    }
+    return false;
+  }
+
+  function isUnsafeLearnedTemplate(tpl) {
+    if (!tpl || !tpl.pattern || !tpl.action || !tpl.slot) return true;
+    const pattern = String(tpl.pattern).trim().toLowerCase();
+    if (!pattern || pattern === `{${tpl.slot}}`) return true;
+    const literal = pattern.replace(/\{duration\}|\{number\}|\{task\}/g, 'x').replace(/\s+/g, ' ').trim();
+    const words = literal.split(' ').filter(Boolean);
+    if (words.length < 2) return true;
+    if (pattern === '{duration} off' || pattern.startsWith('yes danny')) return true;
+    return false;
+  }
+
   // Instant <1ms matcher for exact learned phrases AND generalized {duration}/{number}/{task} templates
   function matchLearnedCommand(transcript) {
     const norm = normalizeLearnedPhrase(transcript);
@@ -635,7 +681,7 @@
 
     // 1. Exact learned phrase hit (<1ms)
     const exactEntry = state.learned.exact && state.learned.exact[norm];
-    if (exactEntry && exactEntry.action) {
+    if (exactEntry && exactEntry.action && !isUnsafeLearnedPhrase(norm, exactEntry.action)) {
       return mapAiActionToIntent(exactEntry.action, exactEntry.params || {});
     }
 
@@ -643,6 +689,7 @@
     const templates = state.learned.templates || [];
     for (const tpl of templates) {
       if (!tpl || !tpl.pattern || !tpl.action || !tpl.slot) continue;
+      if (isUnsafeLearnedTemplate(tpl)) continue;
       const token = `{${tpl.slot}}`;
       if (!tpl.pattern.includes(token)) continue;
       const parts = tpl.pattern.split(token).map((p) => escapeRegexLiteral(p));
@@ -874,6 +921,7 @@
         startVadMonitor();
       } else {
         stopVadMonitor();
+        setNoelBox('', false);
       }
     }
 
@@ -1013,7 +1061,7 @@
   function formatSpokenHoursMinutes(ms) {
     const totalSec = Math.max(0, Math.round(ms / 1000));
     if (totalSec === 0) return '0 minutes';
-    const totalMins = Math.round(totalSec / 60);
+    const totalMins = Math.floor(totalSec / 60);
     if (totalMins === 0) return 'less than 1 minute';
     const hrs = Math.floor(totalMins / 60);
     const mins = totalMins % 60;
@@ -1168,16 +1216,31 @@
     }
   }
 
+  function pickSuggestedInterval(totalSec) {
+    const total = Math.max(0, Math.round(totalSec || 0));
+    if (total <= 1) return 1;
+    let suggested = 60;
+    if (total >= 5400) suggested = 900; // 15m for 1.5h+
+    else if (total >= 2700) suggested = 600; // 10m for 45m+
+    else if (total >= 900) suggested = 300; // 5m for 15m+
+    else if (total >= 300) suggested = 120; // 2m for 5m+
+    else if (total >= 120) suggested = 60;
+    else suggested = Math.max(10, Math.floor(total / 2));
+    if (suggested >= total) suggested = Math.max(10, Math.floor(total / 2));
+    if (suggested >= total) suggested = Math.max(1, total - 1);
+    return suggested;
+  }
+
   function suggestDefaultIntervalIfZero(totalSec) {
     if (!totalSec || totalSec <= 0) return;
     const curInt = getHmsSeconds(el.timeIntHoursInput, el.timeIntMinutesInput, el.timeIntSecondsInput);
-    if (curInt > 0) return;
-    let suggested = 60;
-    if (totalSec >= 5400) suggested = 900; // 15m for 1.5h+
-    else if (totalSec >= 2700) suggested = 600; // 10m for 45m+
-    else if (totalSec >= 900) suggested = 300; // 5m for 15m+
-    else if (totalSec >= 300) suggested = 120; // 2m for 5m+
-    setHmsInputs(el.timeIntHoursInput, el.timeIntMinutesInput, el.timeIntSecondsInput, suggested);
+    if (curInt > 0) {
+      if (curInt >= totalSec) {
+        setHmsInputs(el.timeIntHoursInput, el.timeIntMinutesInput, el.timeIntSecondsInput, pickSuggestedInterval(totalSec));
+      }
+      return;
+    }
+    setHmsInputs(el.timeIntHoursInput, el.timeIntMinutesInput, el.timeIntSecondsInput, pickSuggestedInterval(totalSec));
   }
 
   function formatExactCountdown(diffMs) {
@@ -2077,7 +2140,7 @@
   // Direct, customizable interval announcement driven by user's selected checkboxes
   function buildTimeAnnouncementMessage(announcedElapsedMs, milestonePrefix = '') {
     const announcedRemainingMs = Math.max(0, state.totalMs - announcedElapsedMs);
-    const cfg = state.announceItems || { remaining: true, elapsed: false, currentTask: true, taskCount: false, nextDeadline: false };
+    const cfg = state.announceItems || { remaining: true, elapsed: false, currentTask: false, taskCount: false, nextDeadline: false };
     const parts = [];
 
     if (milestonePrefix === 'final_minute') {
@@ -2351,7 +2414,8 @@
   }
 
   function announce(message, { speak = true, interrupt = false, icon = '🔔', notify = true, maxDelayMs = 0, followup = true, skipDedup = false } = {}) {
-    const normMsg = message ? String(message).trim() : '';
+    message = message ? String(message).replace(/\s*\u2014\s*/g, ', ') : '';
+    const normMsg = message ? message.trim() : '';
     if (!interrupt && !skipDedup && normMsg && hasAnnouncedInSession(normMsg)) {
       return Promise.resolve(false);
     }
@@ -2402,11 +2466,16 @@
   function setNoelBox(text, isListening = false) {
     focusMusic.isListeningBoxActive = Boolean(isListening && state.micMode && state.view === 'focus');
     syncFocusMusicDucking();
-    if (!state.micMode || state.view !== 'focus') {
+    if (state.view !== 'focus') {
       el.noelTranscriptBox.classList.add('hidden');
       return;
     }
     el.noelTranscriptBox.classList.remove('hidden');
+    if (!state.micMode) {
+      el.noelTranscriptBox.classList.remove('listening');
+      el.noelBoxText.textContent = 'Mic is OFF (click to turn on)';
+      return;
+    }
     el.noelTranscriptBox.classList.toggle('listening', isListening);
     el.noelBoxText.textContent = text;
   }
@@ -3615,8 +3684,11 @@
     const t = (rawText || '').toLowerCase().trim();
     if (!t) return null;
 
-    // -1. Dismiss follow-up listening immediately
-    if (/^(that'?s it|that is it|nothing else|nothing|never ?mind|stop listening|i'?m good|all good|okay|ok|thank you|thanks)\b/.test(t)) {
+    // -1. Dismiss follow-up listening immediately (bare "stop" never ends the timer)
+    if (
+      /^(that'?s it|that is it|nothing else|nothing|never ?mind|stop listening|stop talking|be quiet|quiet|hush|shh+|i'?m good|all good|okay|ok|thank you|thanks)\b/.test(t) ||
+      /^(stop)[.!?]*$/.test(t)
+    ) {
       return 'dismiss_listening';
     }
 
@@ -8085,42 +8157,42 @@
   }
 
   const CLASH_DOMINO_TEMPLATES = [
-    "Heads up — if you don't start {task} in {mins}, it will miss its {due} deadline.",
-    "Quick pace check: {task} needs to begin within {mins} to stay on track for {due}.",
-    "Just a reminder, {task} is due by {due} — starting in {mins} keeps you safe.",
-    "Time check: waiting more than {mins} to start {task} will push it past {due}.",
-    "Watch the clock — {task} has a {due} deadline, so you'll want to switch in {mins}.",
-    "Friendly nudge: {mins} left before {task} starts clashing with your {due} deadline.",
-    "To make {due} without rushing, plan to jump into {task} in about {mins}.",
-    "Heads up on your schedule — {task} hits its must-start point in {mins} for {due}.",
-    "If you wrap up your current step within {mins}, {task} will still finish cleanly by {due}.",
-    "Domino check: {task} needs to kick off in {mins} or it'll spill past {due}.",
+    "Heads up, start {task} in {mins} to make {due}.",
+    "Quick check: {task} needs to start in {mins} for {due}.",
+    "Reminder, {task} is due at {due}, so start in {mins}.",
+    "Waiting over {mins} on {task} will push it past {due}.",
+    "Watch the clock, switch to {task} in {mins} for {due}.",
+    "Friendly nudge, {mins} left before {task} misses {due}.",
+    "To hit {due} comfortably, start {task} in about {mins}.",
+    "Heads up, {task} needs to start in {mins} for {due}.",
+    "Wrap up in {mins} so {task} finishes by {due}.",
+    "Domino check: {task} needs to start in {mins} for {due}.",
   ];
 
   const RUNNING_LATE_TEMPLATES = [
-    "You're {over} over on {task}, which is now pushing {lateTask} past {due}.",
-    "Heads up — running {over} past your estimate on {task} is delaying {lateTask} beyond {due}.",
-    "Pace alert: {task} is {over} over budget, and {lateTask} is now projected past {due}.",
-    "Just letting you know, {task} has gone {over} long and is squeezing {lateTask}'s {due} deadline.",
-    "Time check: {over} extra on {task} means {lateTask} will run past {due} unless we pivot.",
-    "Gentle warning — {task} is {over} over, creating a clash with {lateTask} at {due}.",
-    "Your {task} block is {over} past plan, which bumps {lateTask} past {due}.",
-    "Watch out — {over} over on {task} is starting a chain delay into {lateTask} by {due}.",
-    "Quick update: {task} is {over} over estimate, so {lateTask} is now running late for {due}.",
-    "Schedule clash: staying on {task} ({over} over) is eating into {lateTask} before {due}.",
+    "You're {over} over on {task}, pushing {lateTask} past {due}.",
+    "Heads up, {over} over on {task} delays {lateTask} past {due}.",
+    "Pace alert: {task} is {over} over, so {lateTask} may miss {due}.",
+    "Just so you know, {task} is {over} long and squeezes {lateTask} at {due}.",
+    "Time check: {over} extra on {task} pushes {lateTask} past {due}.",
+    "Gentle warning, {task} is {over} over and clashes with {lateTask} at {due}.",
+    "{task} is {over} over plan, bumping {lateTask} past {due}.",
+    "Watch out, {over} over on {task} delays {lateTask} past {due}.",
+    "Quick update: {task} is {over} over, so {lateTask} is running late for {due}.",
+    "Schedule clash: {task} is {over} over and cuts into {lateTask} before {due}.",
   ];
 
   const WRAP_UP_PACE_TEMPLATES = [
-    "About {left} left on your estimate for {task} — good time to start wrapping up.",
-    "You're in the final {left} of {task} — start tying up loose ends.",
-    "Quick pace nudge: {left} remaining in your {task} block.",
-    "Almost at your time cap for {task}, with {left} to go.",
-    "Heads up, {left} left on {task} before your next scheduled step.",
-    "Gentle check-in: {left} left on {task} to stay right on schedule.",
-    "You've got {left} left on {task} — nice moment to land this one.",
-    "Closing stretch on {task}: {left} remaining in your estimate.",
-    "Just a tap on the shoulder — {left} left for {task}.",
-    "On pace for {task}, with about {left} left before switching.",
+    "About {left} left on {task}, good time to wrap up.",
+    "Final {left} on {task}, start tying up loose ends.",
+    "Quick nudge: {left} left in your {task} block.",
+    "Almost at your cap for {task}, {left} to go.",
+    "Heads up, {left} left on {task} before the next step.",
+    "Check-in: {left} left on {task} to stay on schedule.",
+    "You've got {left} left on {task}, nice spot to finish up.",
+    "Closing stretch on {task}, {left} remaining.",
+    "Just a tap, {left} left for {task}.",
+    "On pace for {task}, about {left} left before switching.",
   ];
 
   const TRAVEL_PREP_REGEX = /\b(leave|travel|commute|meeting|call|class|train|bus|flight|appointment|interview)\b/i;
@@ -8188,7 +8260,7 @@
       state._notifiedZeroBuf = state._notifiedZeroBuf || {};
       state._notifiedZeroBuf[zeroBufGate.taskId] = true;
       announce(
-        `Your safety buffer before ${formatDueByDisplay(zeroBufGate.dueBy)} just hit zero — from here on, any extra minute will make ${zeroBufGate.taskTitle} late.`,
+        `Your buffer before ${formatDueByDisplay(zeroBufGate.dueBy)} just hit zero, so any extra minute makes ${zeroBufGate.taskTitle} late.`,
         { icon: '⚡', maxDelayMs: 4000 }
       );
       return;
@@ -8201,7 +8273,7 @@
       if (g2.dueMs - g1.dueMs > 0 && g2.dueMs - g1.dueMs <= 25 * 60000 && g1.dueMs - now <= 45 * 60000) {
         state._notifiedDoubleDeadline = true;
         announce(
-          `Heads up — you have two deadlines back-to-back at ${formatDueByDisplay(g1.dueBy)} and ${formatDueByDisplay(g2.dueBy)}. Wrapping up early will protect both.`,
+          `Heads up, you have two deadlines back-to-back at ${formatDueByDisplay(g1.dueBy)} and ${formatDueByDisplay(g2.dueBy)}.`,
           { icon: '🚩', maxDelayMs: 4000 }
         );
         return;
@@ -8215,7 +8287,7 @@
         if (msToDue > 5 * 60000 && msToDue <= 10 * 60000) {
           it.task.notifiedTravelPrep = true;
           announce(
-            `10 minutes until ${it.task.title} at ${formatDueByDisplay(it.task.dueBy)} — good time to save your work and get ready.`,
+            `10 minutes until ${it.task.title} at ${formatDueByDisplay(it.task.dueBy)}, good time to wrap up.`,
             { icon: '🎒', maxDelayMs: 4000 }
           );
           return;
@@ -8257,7 +8329,7 @@
       t.notifiedTaskHalfway = true;
       const leftMin = Math.max(1, Math.round((activeItem.estMs - activeItem.spentMs) / 60000));
       announce(
-        `Halfway through your ${formatEstMinutes(t.estMinutes)} block for ${t.title} — ${formatEstMinutes(leftMin)} left on this task.`,
+        `Halfway through ${t.title}, ${formatEstMinutes(leftMin)} left.`,
         { icon: '⏱', maxDelayMs: 4000 }
       );
       return;
@@ -10914,6 +10986,7 @@
       if (!state.micMode) {
         resetNoelSession();
         stopVadMonitor();
+        setNoelBox('', false);
         el.cmdConfirmListenBar.classList.add('hidden');
         el.allDoneListenBar.classList.add('hidden');
         el.intervalVoiceListenBar.classList.add('hidden');
@@ -11381,24 +11454,28 @@
       });
     }
 
-    // Barge-in: press Escape while Jerry is speaking to immediately interrupt and listen
+    // Toggle mic ON/OFF when clicking the transcript pill
     if (el.noelTranscriptBox) {
-      const triggerDirectSpeak = () => {
+      const toggleMicFromPill = () => {
         if (state.view !== 'focus' || anyModalOpen()) return;
+        if (state.noelState !== 'idle') {
+          resetNoelSession();
+          return;
+        }
         if (!state.micMode) {
           state.micMode = true;
           saveSettings();
+          updateMicModeUI();
         }
         if (state.isSpeaking) stopSpeaking({ clearQueue: true });
-        if (state.noelState !== 'idle') return;
         playSoftChime('listen');
         enterNoelActiveListening('initial', false);
       };
-      el.noelTranscriptBox.addEventListener('click', triggerDirectSpeak);
+      el.noelTranscriptBox.addEventListener('click', toggleMicFromPill);
       el.noelTranscriptBox.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
-          triggerDirectSpeak();
+          toggleMicFromPill();
         }
       });
     }
