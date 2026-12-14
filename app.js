@@ -6921,7 +6921,7 @@
         <div class="hcal-collapsible-content">
           <div class="hcal-collapsible-inner">
             ${toolbarHtml}
-            <div class="hcal-scroll-viewport" style="height:${getSavedTimelineHeightPx()}px">
+            <div class="hcal-scroll-viewport" style="height:${getSavedTimelineHeightPx(bodyHeightPx)}px">
               <div class="hcal-scroll-inner" style="width:${s2InnerWidthPx}px;min-width:100%;">
                 ${pinLayout.topBandHtml}
                 <div class="hcal-axis">${axisTicks.join('')}${pinLayout.markersHtml || ''}</div>
@@ -7079,12 +7079,15 @@
     return 180;
   }
 
-  function getSavedTimelineHeightPx() {
+  function getSavedTimelineHeightPx(contentHeightPx = 0) {
     try {
       const h = parseInt(localStorage.getItem('focuskeep_timeline_height_px') || '0', 10);
       if (h >= 100 && h <= 900) return h;
     } catch (_) { }
-    return 260;
+    if (contentHeightPx > 0) {
+      return Math.min(340, Math.max(120, Math.round(contentHeightPx + 42)));
+    }
+    return 160;
   }
 
   function wireTimelineHeightResizer(containerEl) {
@@ -7642,7 +7645,7 @@
         <div class="hcal-collapsible-content">
           <div class="hcal-collapsible-inner">
             ${toolbarHtml ? `<div class="hcal-toolbar-row" style="display:flex;align-items:center;justify-content:space-between;gap:8px;">${toolbarHtml}</div>` : ''}
-            <div class="hcal-scroll-viewport" style="height:${getSavedTimelineHeightPx()}px">
+            <div class="hcal-scroll-viewport" style="height:${getSavedTimelineHeightPx(bodyHeightPx)}px">
               <div class="hcal-scroll-inner" style="width:${fInnerWidthPx}px;min-width:100%;">
                 ${focusPinLayout.topBandHtml}
                 <div class="hcal-axis">${axisTicks.join('')}${focusPinLayout.markersHtml || ''}<span class="hcal-axis-now" style="left:${nowPct.toFixed(2)}%"><span class="hcal-now-dot"></span><span class="hcal-now-time">${escapeHtml(isClockBased ? formatTimeInZone(new Date(nowMs), state.timezone, true) : formatClock(elapsedMs))}</span></span></div>
