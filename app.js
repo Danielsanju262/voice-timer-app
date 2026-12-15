@@ -4746,7 +4746,7 @@
     const remSec = remMsForAlign / 1000;
     const nextRemSec = Math.floor((remSec - 0.5) / stepSec) * stepSec;
     if (nextRemSec <= 0) return state.totalMs;
-    return state.totalMs - nextRemSec * 1000;
+    return elapsedMs + Math.max(0, remMsForAlign - nextRemSec * 1000);
   }
 
   function applyLiveIntervalUpdate(newSeconds, { speak = true } = {}) {
