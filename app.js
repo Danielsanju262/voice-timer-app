@@ -7357,7 +7357,7 @@
           endMs = Math.max(nowMs, startMs + dur);
         }
         if (it.isFlexible) {
-          endMs = Math.max(nowMs, startMs + it.allocatedMs);
+          endMs = Math.max(nowMs, nowMs + it.allocatedMs);
           dur = Math.max(0, endMs - startMs);
         } else {
           dur = Math.max(60000, endMs - startMs);
