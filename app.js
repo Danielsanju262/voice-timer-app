@@ -4752,6 +4752,13 @@
   function applyLiveIntervalUpdate(newSeconds, { speak = true } = {}) {
     if (!newSeconds || newSeconds <= 0) return;
     const elapsedMs = getCurrentElapsedMs();
+    if (state.status === 'running' && isClockBasedSession() && state.pinnedEndEpochMs > 0) {
+      const syncedTotalMs = elapsedMs + Math.max(0, state.pinnedEndEpochMs - Date.now());
+      if (Math.abs(syncedTotalMs - state.totalMs) > 2000) {
+        state.totalMs = syncedTotalMs;
+        state.totalSeconds = Math.max(1, Math.round(syncedTotalMs / 1000));
+      }
+    }
     state.timeIntervalSeconds = newSeconds;
     state.nextTimeAnnounceMs = computeNextAlignedAnnounceMs(elapsedMs);
     setHmsInputs(el.timeIntHoursInput, el.timeIntMinutesInput, el.timeIntSecondsInput, newSeconds);
