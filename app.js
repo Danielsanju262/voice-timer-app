@@ -11155,20 +11155,25 @@
         }
         updateAdjustEndDateDisplay(res.dateKey);
         const elapsedMs = getCurrentElapsedMs();
-        const currentEndMs = Date.now() + Math.max(0, state.totalMs - elapsedMs);
+        const currentEndMs =
+          state.status === 'running' && isClockBasedSession() && state.pinnedEndEpochMs > 0
+            ? state.pinnedEndEpochMs
+            : Date.now() + Math.max(0, state.totalMs - elapsedMs);
         const deltaSec = Math.round((res.epochMs - currentEndMs) / 1000);
         if (Math.abs(deltaSec) < 5) {
           showToast('Timer already ends at that time.', 'ℹ️');
           return;
         }
         el.intervalsPopover.classList.add('hidden');
-        state.pinnedEndClock = val;
-        state.pinnedEndEpochMs = res.epochMs;
         if (deltaSec > 0) {
           applyExtendTimer(deltaSec);
         } else {
           applyReduceTimer(Math.abs(deltaSec));
         }
+        state.pinnedEndClock = val;
+        state.pinnedEndEpochMs = res.epochMs;
+        updateFocusUI();
+        saveActiveSessionSnapshot();
       });
     }
 
