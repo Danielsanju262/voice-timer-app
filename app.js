@@ -522,29 +522,6 @@
               ? 'Ready locally (100% free offline STT)'
               : 'Install faster-whisper (free) to enable; using Browser STT';
           }
-          if (el.annTargetTotalBtn && el.annTargetDeadlineBtn) {
-      const syncAnnounceTargetUI = (target) => {
-        const isDeadline = target === 'deadline';
-        el.annTargetTotalBtn.classList.toggle('active', !isDeadline);
-        el.annTargetTotalBtn.setAttribute('aria-selected', String(!isDeadline));
-        el.annTargetDeadlineBtn.classList.toggle('active', isDeadline);
-        el.annTargetDeadlineBtn.setAttribute('aria-selected', String(isDeadline));
-      };
-      const applyAnnounceTarget = (target) => {
-        state.announceTarget = target;
-        saveSettings();
-        if (state.status !== 'idle') {
-          state.nextTimeAnnounceMs = computeNextAlignedAnnounceMs(getCurrentElapsedMs());
-          saveActiveSessionSnapshot();
-        }
-        syncAnnounceTargetUI(target);
-        prefetchUpcomingFocusAnnouncements();
-      };
-      syncAnnounceTargetUI(state.announceTarget);
-      el.annTargetTotalBtn.addEventListener('click', () => applyAnnounceTarget('total'));
-      el.annTargetDeadlineBtn.addEventListener('click', () => applyAnnounceTarget('deadline'));
-    }
-
     if (el.whisperSttToggle) {
             el.whisperSttToggle.disabled = !data.whisperAvailable;
             if (!data.whisperAvailable) state.useWhisperStt = false;
@@ -9470,7 +9447,7 @@
     return state.elapsedBeforePauseMs;
   }
 
-  function validateAndSaveStep1() {
+  function validateAndSaveStep1({ requireAnnouncements = true } = {}) {
     const totalSec = getHmsSeconds(el.totalHoursInput, el.totalMinutesInput, el.totalSecondsInput);
     const timeIntSec = getHmsSeconds(el.timeIntHoursInput, el.timeIntMinutesInput, el.timeIntSecondsInput);
 
@@ -9478,11 +9455,11 @@
       showToast('Please set a total timer duration greater than 0.', '⚠️');
       return false;
     }
-    if (timeIntSec <= 0) {
+    if (requireAnnouncements && timeIntSec <= 0) {
       showToast('Please set a time update interval greater than 0.', '⚠️');
       return false;
     }
-    if (timeIntSec >= totalSec) {
+    if (timeIntSec > 0 && timeIntSec >= totalSec) {
       showToast('The time update interval must be shorter than the total timer duration.', '⚠️');
       return false;
     }
@@ -9510,8 +9487,6 @@
       }
       state.totalSeconds = remSec;
     }
-    const prevMainNote = loadMainNote();
-    saveMainNote({ title: prevMainNote.title || 'Main Notes', body: '', editedAt: Date.now() });
     const pastDueTask = (state.tasks || []).find((t) => !t.completed && t.dueBy && isDueByInPast(t.dueBy));
     if (pastDueTask) {
       showToast(
@@ -10249,7 +10224,7 @@
         <div class="history-card-top">
           <div>
             <div class="history-date">${escapeHtml(dateStr)}</div>
-            <div class="history-meta">Duration: ${formatHms(item.durationSeconds)} · Ran: ${formatHms(item.elapsedSeconds)}</div>
+            <div class="history-meta">Planned ${formatHms(item.durationSeconds)} · Focused ${formatHms(item.elapsedSeconds)}</div>
           </div>
           <button type="button" class="btn btn-ghost btn-xs delete-history-btn">Delete</button>
         </div>
@@ -10260,6 +10235,7 @@
       `;
 
       card.querySelector('.delete-history-btn').addEventListener('click', () => {
+        if (!confirm('Delete this session from history?')) return;
         state.history = state.history.filter((h) => h.id !== item.id);
         saveHistory();
         renderHistoryModal();
@@ -10375,10 +10351,12 @@
   function updateReflectionUI() {
     const keys = ['q1', 'q2', 'q3', 'q4', 'q5'];
     let yesCount = 0;
+    let answeredCount = 0;
 
     keys.forEach((k) => {
       const val = state.reflectionAnswers[k];
       if (val === 'yes') yesCount++;
+      if (val === 'yes' || val === 'no') answeredCount++;
 
       const item = el.reflectionModal.querySelector(`.reflection-item[data-q="${k}"]`);
       item.classList.toggle('answered-yes', val === 'yes');
@@ -10390,8 +10368,8 @@
       });
     });
 
-    el.reflectionProgress.textContent = `${yesCount} / 5 confirmed Yes`;
-    el.unlockTimerBtn.disabled = yesCount < 5;
+    el.reflectionProgress.textContent = `${answeredCount} / 5 answered (${yesCount} Yes)`;
+    el.unlockTimerBtn.disabled = answeredCount < 5;
   }
 
   function escapeHtml(str) {
@@ -10935,6 +10913,29 @@
       saveSettings();
     });
 
+          if (el.annTargetTotalBtn && el.annTargetDeadlineBtn) {
+      const syncAnnounceTargetUI = (target) => {
+        const isDeadline = target === 'deadline';
+        el.annTargetTotalBtn.classList.toggle('active', !isDeadline);
+        el.annTargetTotalBtn.setAttribute('aria-selected', String(!isDeadline));
+        el.annTargetDeadlineBtn.classList.toggle('active', isDeadline);
+        el.annTargetDeadlineBtn.setAttribute('aria-selected', String(isDeadline));
+      };
+      const applyAnnounceTarget = (target) => {
+        state.announceTarget = target;
+        saveSettings();
+        if (state.status !== 'idle') {
+          state.nextTimeAnnounceMs = computeNextAlignedAnnounceMs(getCurrentElapsedMs());
+          saveActiveSessionSnapshot();
+        }
+        syncAnnounceTargetUI(target);
+        prefetchUpcomingFocusAnnouncements();
+      };
+      syncAnnounceTargetUI(state.announceTarget);
+      el.annTargetTotalBtn.addEventListener('click', () => applyAnnounceTarget('total'));
+      el.annTargetDeadlineBtn.addEventListener('click', () => applyAnnounceTarget('deadline'));
+    }
+
     // History modal
     el.openHistoryBtn.addEventListener('click', () => {
       renderHistoryModal();
@@ -10942,6 +10943,7 @@
     });
     el.closeHistoryBtn.addEventListener('click', () => el.historyModal.classList.add('hidden'));
     el.clearAllHistoryBtn.addEventListener('click', () => {
+      if (!confirm(`Delete all ${state.history.length} sessions? This cannot be undone.`)) return;
       state.history = [];
       saveHistory();
       renderHistoryModal();
@@ -10950,8 +10952,8 @@
     // Step 1 <-> Step 2
     if (el.quickStartTimerBtn) {
       el.quickStartTimerBtn.addEventListener('click', () => {
-        if (!validateAndSaveStep1()) return;
-        startTimer();
+        if (!validateAndSaveStep1({ requireAnnouncements: false })) return;
+        openStartConfirmModal();
       });
     }
     el.goToTasksBtn.addEventListener('click', () => {
@@ -11686,6 +11688,9 @@
     }
 
     el.clearCompletedBtn.addEventListener('click', () => {
+      const completedCount = state.tasks.filter((t) => t.completed).length;
+      if (!completedCount) return;
+      if (!confirm(`Clear ${completedCount} completed ${completedCount === 1 ? 'task' : 'tasks'}?`)) return;
       state.tasks = state.tasks.filter((t) => !t.completed);
       saveTasks();
       renderTasks();
@@ -11698,8 +11703,11 @@
     const startConfirmNoBtn = document.getElementById('startConfirmNoBtn');
     const startConfirmYesBtn = document.getElementById('startConfirmYesBtn');
 
-    if (startConfirmModal && startConfirmNoBtn && startConfirmYesBtn) {
-      el.startTimerBtn.addEventListener('click', () => {
+    function openStartConfirmModal() {
+      if (!startConfirmModal || !startConfirmNoBtn || !startConfirmYesBtn) {
+        startTimer();
+        return;
+      }
         const remainingCount = state.tasks.filter((t) => !t.completed).length;
         const endDate =
           state.pinnedEndEpochMs > 0
@@ -11729,6 +11737,20 @@
             .join('');
         }
         startConfirmModal.classList.remove('hidden');
+    }
+
+    if (startConfirmModal && startConfirmNoBtn && startConfirmYesBtn) {
+      el.startTimerBtn.addEventListener('click', () => {
+        const remainingCount = state.tasks.filter((t) => !t.completed).length;
+        if (remainingCount === 0) {
+          showToast('Please add at least one task before starting a task timer.', '⚠️');
+          return;
+        }
+        if ((state.timeIntervalSeconds || 0) <= 0) {
+          showToast('Please set a time update interval greater than 0 for a task timer.', '⚠️');
+          return;
+        }
+        openStartConfirmModal();
       });
       startConfirmNoBtn.addEventListener('click', () => startConfirmModal.classList.add('hidden'));
       startConfirmModal.addEventListener('click', (e) => {
@@ -11942,11 +11964,8 @@
     el.noInterestBtn.addEventListener('click', openReflectionModal);
 
     el.endHereBtn.addEventListener('click', () => {
-      el.summaryModal.classList.add('hidden');
-      stopSpeaking({ clearQueue: true });
-      state.tasks = [];
-      state.pendingRemainingTasks = [];
-      const pastDueTask = (state.tasks || []).find((t) => !t.completed && t.dueBy && isDueByInPast(t.dueBy));
+      const remaining = state.pendingRemainingTasks || [];
+      const pastDueTask = remaining.find((t) => !t.completed && t.dueBy && isDueByInPast(t.dueBy));
       if (pastDueTask) {
         showToast(
           `Task "${pastDueTask.title}" has a deadline (${formatDueByDisplay(pastDueTask.dueBy)}) that already passed. Update or clear it first.`,
@@ -11954,7 +11973,7 @@
         );
         return;
       }
-      const afterMainTask = (state.tasks || []).find((t) => !t.completed && t.dueBy && isDueByAfterMainDeadline(t.dueBy));
+      const afterMainTask = remaining.find((t) => !t.completed && t.dueBy && isDueByAfterMainDeadline(t.dueBy));
       if (afterMainTask) {
         showToast(
           `Task "${afterMainTask.title}" has a deadline (${formatDueByDisplay(afterMainTask.dueBy)}) after the main deadline (${formatMainDeadlineDisplay()}). Update or clear it first.`,
@@ -11962,6 +11981,10 @@
         );
         return;
       }
+      el.summaryModal.classList.add('hidden');
+      stopSpeaking({ clearQueue: true });
+      state.tasks = [];
+      state.pendingRemainingTasks = [];
       state.carriedOverMessage = '';
       saveTasks();
       resetStep1DurationInputs();
@@ -11971,11 +11994,8 @@
     });
 
     el.startFreshBtn.addEventListener('click', () => {
-      el.summaryModal.classList.add('hidden');
-      stopSpeaking({ clearQueue: true });
-      state.tasks = [];
-      state.pendingRemainingTasks = [];
-      const pastDueTask = (state.tasks || []).find((t) => !t.completed && t.dueBy && isDueByInPast(t.dueBy));
+      const remaining = state.pendingRemainingTasks || [];
+      const pastDueTask = remaining.find((t) => !t.completed && t.dueBy && isDueByInPast(t.dueBy));
       if (pastDueTask) {
         showToast(
           `Task "${pastDueTask.title}" has a deadline (${formatDueByDisplay(pastDueTask.dueBy)}) that already passed. Update or clear it first.`,
@@ -11983,7 +12003,7 @@
         );
         return;
       }
-      const afterMainTask = (state.tasks || []).find((t) => !t.completed && t.dueBy && isDueByAfterMainDeadline(t.dueBy));
+      const afterMainTask = remaining.find((t) => !t.completed && t.dueBy && isDueByAfterMainDeadline(t.dueBy));
       if (afterMainTask) {
         showToast(
           `Task "${afterMainTask.title}" has a deadline (${formatDueByDisplay(afterMainTask.dueBy)}) after the main deadline (${formatMainDeadlineDisplay()}). Update or clear it first.`,
@@ -11991,6 +12011,10 @@
         );
         return;
       }
+      el.summaryModal.classList.add('hidden');
+      stopSpeaking({ clearQueue: true });
+      state.tasks = [];
+      state.pendingRemainingTasks = [];
       state.carriedOverMessage = '';
       saveTasks();
       resetStep1DurationInputs();
@@ -12027,6 +12051,15 @@
         workSpans: [],
       }));
       state.parallelTaskIds = [];
+      if (state.history[0]) {
+        state.history[0].reflection = { ...state.currentReflectionNotes };
+        saveHistory();
+      }
+      el.reflectionModal.classList.add('hidden');
+      el.summaryModal.classList.add('hidden');
+      state.reflectionAnswers = { q1: null, q2: null, q3: null, q4: null, q5: null };
+      updateReflectionUI();
+      setView('step1');
     });
     el.micModeBtn.setAttribute('aria-pressed', String(state.micMode));
     el.micModeLabel.textContent = state.micMode ? 'Mic: ON' : 'Mic: OFF';
