@@ -4739,7 +4739,11 @@
         }
       }
     }
-    const remSec = Math.max(0, (state.totalMs - elapsedMs) / 1000);
+    const remMsForAlign =
+      state.status === 'running' && isClockBasedSession() && state.pinnedEndEpochMs > 0
+        ? Math.max(0, state.pinnedEndEpochMs - Date.now())
+        : Math.max(0, state.totalMs - elapsedMs);
+    const remSec = remMsForAlign / 1000;
     const nextRemSec = Math.floor((remSec - 0.5) / stepSec) * stepSec;
     if (nextRemSec <= 0) return state.totalMs;
     return state.totalMs - nextRemSec * 1000;
