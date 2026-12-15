@@ -11636,11 +11636,11 @@
     }
     if (taskNoteModal) {
       taskNoteModal.addEventListener('click', (e) => {
-        if (e.target === taskNoteModal && noteBackdropMouseDown) closeTaskNoteModal();
-        noteBackdropMouseDown = false;
+        if (e.target === taskNoteModal && taskNoteModal._backdropDown) closeTaskNoteModal();
+        taskNoteModal._backdropDown = false;
       });
       taskNoteModal.addEventListener('mousedown', (e) => {
-        noteBackdropMouseDown = e.target === taskNoteModal;
+        taskNoteModal._backdropDown = e.target === taskNoteModal;
       });
     }
 
