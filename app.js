@@ -11172,7 +11172,9 @@
         }
         state.pinnedEndClock = val;
         state.pinnedEndEpochMs = res.epochMs;
+        state.nextTimeAnnounceMs = computeNextAlignedAnnounceMs(getCurrentElapsedMs());
         updateFocusUI();
+        updateSnoozeUI();
         saveActiveSessionSnapshot();
       });
     }
