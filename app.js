@@ -2283,6 +2283,8 @@
   }
 
   function prefetchUpcomingFocusAnnouncements() {
+    prefetchSpeech('5 minutes left to end your pause.');
+    prefetchSpeech('1 minute left to end your pause.');
     if (!state.voiceMode || state.status === 'idle') return;
     prewarmSessionTemplates();
     // Pre-warm ALL upcoming scheduled interval announcements (up to 24) so every single one is 0ms instant
@@ -9624,8 +9626,8 @@
         const msg = passedSec < 50
           ? `${passedSec} seconds of break passed.`
           : `${mins} ${mins === 1 ? 'minute' : 'minutes'} of break passed.`;
-        announce(msg, { interrupt: false, icon: '⏸️' });
-        state.nextUntimedPauseAnnounceMs = Date.now() + stepMs;
+        announce(msg, { interrupt: false, icon: '⏸️', skipDedup: true });
+        state.nextUntimedPauseAnnounceMs += stepMs;
       }
     }, 1000);
     stopAudioKeepAlive();
@@ -9710,7 +9712,7 @@
         const remSpoken = wholeMin >= 1
           ? `${wholeMin} ${wholeMin === 1 ? 'minute' : 'minutes'} left to end your pause.`
           : `${Math.max(1, Math.round(remMs / 1000))} seconds left to end your pause.`;
-        announce(remSpoken, { interrupt: false, icon: '⏸️' });
+        announce(remSpoken, { interrupt: false, icon: '⏸️', skipDedup: true });
         if (intervalMs > 0) {
           state.timedPauseNextAnnounceMs += intervalMs;
           if (state.timedPauseNextAnnounceMs >= state.timedPauseEndMs - 5000) {
