@@ -1793,6 +1793,7 @@
           expiresAt: idx === 0 ? expiresAt : 0,
           onStart: idx === 0 ? onStart : null,
           followup: idx === chunks.length - 1 ? Boolean(followup) : false,
+          forceSpeak: Boolean(forceSpeak),
         });
         processSpeechQueue();
       });
@@ -1824,7 +1825,7 @@
         const item = state.speechQueue.shift();
         if (!item) continue;
 
-        if (!state.voiceMode || item.gen !== state.speechGeneration) {
+        if ((!state.voiceMode && !item.forceSpeak) || item.gen !== state.speechGeneration) {
           item.resolve(false);
           continue;
         }
@@ -1854,10 +1855,10 @@
             completedNormally = serverRes.completed;
           } else {
             let blob = await fetchTtsBlobWithTimeout(item.text, item.fastFallbackMs);
-            if (!blob && state.voiceMode && item.gen === state.speechGeneration) {
+            if (!blob && (state.voiceMode || item.forceSpeak) && item.gen === state.speechGeneration) {
               blob = await fetchTtsBlobWithTimeout(item.text, 8000);
             }
-            if (!state.voiceMode || item.gen !== state.speechGeneration) {
+            if ((!state.voiceMode && !item.forceSpeak) || item.gen !== state.speechGeneration) {
               completedNormally = false;
             } else if (blob) {
               if (typeof item.onStart === 'function') item.onStart();
