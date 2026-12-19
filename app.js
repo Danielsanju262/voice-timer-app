@@ -1567,6 +1567,7 @@
 
   function prefetchSpeech(text) {
     if ((!state.voiceMode && !state.quietMode) || !text) return;
+    text = normalizeTextForSpeech(text);
     const key = getTtsCacheKey(text);
     if (ttsCache.has(key) || ttsInFlight.has(key) || prefetchQueue.includes(text)) return;
     prefetchQueue.push(text);
