@@ -94,6 +94,7 @@
       currentTask: false,
       taskCount: false,
       nextDeadline: false,
+      clockTime: false,
     },
 
     // Runtime timer state
@@ -267,6 +268,7 @@
     annIncCurrentTask: document.getElementById('annIncCurrentTask'),
     annIncTaskCount: document.getElementById('annIncTaskCount'),
     annIncDeadline: document.getElementById('annIncDeadline'),
+    annIncClockTime: document.getElementById('annIncClockTime'),
     whisperSttToggle: document.getElementById('whisperSttToggle'),
     whisperSttStatus: document.getElementById('whisperSttStatus'),
     pauseAnnounceIntervalMin: document.getElementById('pauseAnnounceIntervalMin'),
@@ -2125,6 +2127,9 @@
     } else {
       if (milestonePrefix === 'halfway') parts.push('Halfway there.');
       const refNowMs = Date.now() + Math.max(0, announcedElapsedMs - getCurrentElapsedMs());
+      if (cfg.clockTime) {
+        parts.push(`It's ${formatTimeInZone(new Date(refNowMs), state.timezone, false)}.`);
+      }
       const nextDl =
         state.announceTarget === 'deadline'
           ? (state.tasks || [])
@@ -10981,6 +10986,15 @@
     el.step1Breadcrumb.addEventListener('click', () => setView('step1'));
 
     // Voice mode toggle (spoken announcements ON/OFF)
+    if (el.annIncClockTime) {
+      el.annIncClockTime.checked = Boolean(state.announceItems && state.announceItems.clockTime);
+      el.annIncClockTime.addEventListener('change', () => {
+        state.announceItems = { ...(state.announceItems || {}), clockTime: el.annIncClockTime.checked };
+        saveSettings();
+        prefetchUpcomingFocusAnnouncements();
+      });
+    }
+
     const quietModeBtnEl = document.getElementById('quietModeBtn');
     if (quietModeBtnEl) {
       quietModeBtnEl.addEventListener('click', () => toggleQuietMode());
