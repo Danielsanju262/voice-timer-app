@@ -1565,7 +1565,7 @@
   let prefetchWorkerRunning = false;
 
   function prefetchSpeech(text) {
-    if (!state.voiceMode || !text) return;
+    if ((!state.voiceMode && !state.quietMode) || !text) return;
     const key = getTtsCacheKey(text);
     if (ttsCache.has(key) || ttsInFlight.has(key) || prefetchQueue.includes(text)) return;
     prefetchQueue.push(text);
@@ -1576,7 +1576,7 @@
     if (prefetchWorkerRunning) return;
     prefetchWorkerRunning = true;
     try {
-      while (prefetchQueue.length > 0 && state.voiceMode) {
+      while (prefetchQueue.length > 0 && (state.voiceMode || state.quietMode)) {
         // Yield to any live speech request so live responses are always instant
         if (state.isSpeaking || state.speechQueue.length > 0) {
           await new Promise((r) => setTimeout(r, 250));
@@ -1851,7 +1851,9 @@
 
         try {
           // Option A: Play via local Windows server audio session (includes 550ms Bluetooth DAC wake pulse + smooth 18% YouTube ducking!)
-          await new Promise((r) => setTimeout(r, 120));
+          if (!item.forceSpeak) {
+            await new Promise((r) => setTimeout(r, 120));
+          }
           const serverRes = await playViaServerSpeaker(item.text, item.onStart);
           if (serverRes.usedServer) {
             completedNormally = serverRes.completed;
@@ -9946,7 +9948,7 @@
     // If a milestone (Halfway or Final Minute) and a scheduled interval fall within +-5s,
     // merge them into ONE crisp, exact-to-the-second announcement (zero double-speak, zero 10s lag!).
     const intervalDueNow =
-      elapsedMs >= state.nextTimeAnnounceMs - 750 && state.nextTimeAnnounceMs < state.totalMs - 1000;
+      elapsedMs >= state.nextTimeAnnounceMs - 700 && state.nextTimeAnnounceMs < state.totalMs - 1000;
     const intervalWithin5s =
       state.nextTimeAnnounceMs < state.totalMs - 1000 &&
       Math.abs(state.nextTimeAnnounceMs - elapsedMs) <= 5000;
