@@ -606,7 +606,8 @@
     return (text || '')
       .toLowerCase()
       .replace(/[^a-z0-9\s]/g, ' ')
-      .replace(/\b(\d{1,2}):0(\d)\s*(AM|PM)\b/gi, '$1 $2 $3')
+      .replace(/\b(\d{1,2}):00\s*(AM|PM)\b/gi, '$1 $2')
+      .replace(/\b(\d{1,2}):0([1-9])\s*(AM|PM)\b/gi, '$1-$2 $3')
       .replace(/\s+/g, ' ')
       .trim();
   }
@@ -1746,7 +1747,8 @@
         const sn = Number(s);
         return `${sn} ${sn === 1 ? 'second' : 'seconds'}`;
       })
-      .replace(/\b(\d{1,2}):0(\d)\s*(AM|PM)\b/gi, '$1 $2 $3')
+      .replace(/\b(\d{1,2}):00\s*(AM|PM)\b/gi, '$1 $2')
+      .replace(/\b(\d{1,2}):0([1-9])\s*(AM|PM)\b/gi, '$1-$2 $3')
       .replace(/\s+/g, ' ')
       .trim();
   }
