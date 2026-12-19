@@ -7335,7 +7335,7 @@
       const rawDur = Math.max(1000, rawEndMs - rawStartMs);
       const endMs = Math.min(
         nowMs,
-        isParallelDone ? Math.max(startMs + 1000, rawEndMs) : startMs + rawDur
+        Math.max(startMs + 1000, rawEndMs)
       );
       const dur = Math.max(1000, endMs - startMs);
       if (!isParallelDone) lastDoneEndMs = Math.max(lastDoneEndMs, endMs);
