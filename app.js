@@ -1728,6 +1728,20 @@
     return parts.map((p) => p.trim()).filter(Boolean);
   }
 
+  function _numToSpokenWord(n) {
+    const ones = [
+      'zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine',
+      'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen',
+    ];
+    const tens = ['', '', 'twenty', 'thirty', 'forty', 'fifty'];
+    const v = Math.floor(Number(n));
+    if (v < 0 || v >= 60 || Number.isNaN(v)) return String(n);
+    if (v < 20) return ones[v];
+    const t = Math.floor(v / 10);
+    const o = v % 10;
+    return o === 0 ? tens[t] : `${tens[t]} ${ones[o]}`;
+  }
+
   function normalizeTextForSpeech(text) {
     return String(text || '')
       .replace(/\b(\d+)\s*h(?:rs?|ours?)?\s+(\d+)\s*m(?:ins?)?\b/gi, (_, h, m) => {
@@ -1747,8 +1761,14 @@
         const sn = Number(s);
         return `${sn} ${sn === 1 ? 'second' : 'seconds'}`;
       })
-      .replace(/\b(\d{1,2}):00(\s*(?:AM|PM))?(?![:\d])/gi, (_, h, ap) => `${Number(h)}${ap || ''}`)
-      .replace(/\b(\d{1,2}):(\d{2})(\s*(?:AM|PM))?(?![:\d])/gi, (_, h, m, ap) => `${Number(h)}, ${Number(m)}${ap || ''}`)
+      .replace(/\b(\d{1,2}):00(\s*(?:AM|PM))?(?![:\d])/gi, (_, h, ap) => {
+        const apWord = ap ? ` ${ap.trim().toLowerCase()}` : '';
+        return `${_numToSpokenWord(Number(h))}${apWord}`;
+      })
+      .replace(/\b(\d{1,2}):(\d{2})(\s*(?:AM|PM))?(?![:\d])/gi, (_, h, m, ap) => {
+        const apWord = ap ? ` ${ap.trim().toLowerCase()}` : '';
+        return `${_numToSpokenWord(Number(h))} ${_numToSpokenWord(Number(m))}${apWord}`;
+      })
       .replace(/\s+/g, ' ')
       .trim();
   }
@@ -12210,7 +12230,6 @@
   function setServerKeepAwake(active) {
     fetch('/api/system/keepawake', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ active: Boolean(active) }),
     }).catch(() => { });
   }
