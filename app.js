@@ -829,7 +829,7 @@
   }
 
   function sendDesktopNotification(body) {
-    if (state.voiceMode) return;
+    if (state.voiceMode || state.quietMode) return;
     if (!('Notification' in window) || Notification.permission !== 'granted') return;
     try {
       const notif = new Notification('Focus Keep', { body, silent: true });
@@ -1747,8 +1747,8 @@
       .trim();
   }
 
-  function speakText(text, { interrupt = false, fastFallbackMs = DYNAMIC_TTS_TIMEOUT_MS, onStart = null, expiresAt = 0, followup = false } = {}) {
-    if (!state.voiceMode || !text) {
+  function speakText(text, { interrupt = false, fastFallbackMs = DYNAMIC_TTS_TIMEOUT_MS, onStart = null, expiresAt = 0, followup = false, forceSpeak = false } = {}) {
+    if ((!state.voiceMode && !forceSpeak) || !text) {
       if (typeof onStart === 'function') onStart();
       return Promise.resolve(false);
     }
@@ -2035,7 +2035,7 @@
   }
 
   function playSoftChime(kind = 'announce') {
-    if (!state.chimesEnabled) return;
+    if (!state.chimesEnabled || state.quietMode) return;
     try {
       if (!state.chimeAudioCtx || state.chimeAudioCtx.state === 'closed') {
         state.chimeAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -2413,7 +2413,9 @@
     }
 
     // Sync text display to the exact millisecond audio begins speaking!
-    if (speak && state.voiceMode) {
+    // In Quiet Mode, only scheduled time/pause announcements (skipDedup) speak even when Voice button shows OFF.
+    const shouldSpeak = state.quietMode ? Boolean(speak && skipDedup) : Boolean(speak && state.voiceMode);
+    if (shouldSpeak) {
       let visualsShown = false;
       const syncShow = () => {
         if (visualsShown) return;
@@ -2421,7 +2423,7 @@
         showVisuals();
       };
       const expiresAt = maxDelayMs > 0 ? Date.now() + maxDelayMs : 0;
-      return speakText(message, { interrupt, onStart: syncShow, expiresAt, followup });
+      return speakText(message, { interrupt, onStart: syncShow, expiresAt, followup, forceSpeak: state.quietMode && skipDedup });
     }
 
     showVisuals();
@@ -6898,8 +6900,8 @@
     }
 
     const visibleSegs = allSegments.filter((seg) => seg.endMs > winStartMs && seg.startMs < winEndMs);
-    const rowStepPx = 28;
-    const bodyHeightPx = Math.max(120, visibleSegs.length * rowStepPx + 44);
+    const rowStepPx = visibleSegs.length > 0 ? Math.max(18, Math.min(28, Math.floor(220 / visibleSegs.length))) : 28;
+    const bodyHeightPx = Math.max(112, visibleSegs.length * rowStepPx + 36);
 
     const blocksHtml = visibleSegs
       .map((seg, idx) => {
@@ -7525,8 +7527,8 @@
     }
 
     // 2. Multi-Row Horizontal Gantt Calendar
-    const rowStepPx = 36;
-    const bodyHeightPx = Math.max(112, visibleSegments.length * rowStepPx + 44);
+    const rowStepPx = visibleSegments.length > 0 ? Math.max(20, Math.min(36, Math.floor(240 / visibleSegments.length))) : 36;
+    const bodyHeightPx = Math.max(112, visibleSegments.length * rowStepPx + 36);
     // Compute absolute start/end ms for every segment using exact wall-clock startMs/endMs
     const segTimingMap = new Map();
     allSegments.forEach((seg, idx) => {
@@ -10979,6 +10981,23 @@
     el.step1Breadcrumb.addEventListener('click', () => setView('step1'));
 
     // Voice mode toggle (spoken announcements ON/OFF)
+    const quietModeBtnEl = document.getElementById('quietModeBtn');
+    if (quietModeBtnEl) {
+      quietModeBtnEl.addEventListener('click', () => toggleQuietMode());
+    }
+    try {
+      state.quietMode = localStorage.getItem('focuskeep_quiet_mode') === '1';
+    } catch (_) {
+      state.quietMode = false;
+    }
+    if (state.quietMode) {
+      state.micMode = false;
+      state.voiceMode = false;
+      if (typeof updateMicModeUI === 'function') updateMicModeUI();
+      if (typeof updateVoiceModeUI === 'function') updateVoiceModeUI();
+    }
+    updateQuietModeUI();
+
     el.voiceModeBtn.addEventListener('click', () => {
       state.voiceMode = !state.voiceMode;
       saveSettings();
@@ -12513,6 +12532,9 @@
         <button id="pipMicBtn" class="act" type="button" aria-label="Wake Jerry">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
         </button>
+        <button id="pipQuietBtn" class="act" type="button" title="Quiet mode (announcements only)" aria-label="Quiet mode">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.73 21a2 2 0 0 1-3.46 0"/><path d="M18.63 13A17.89 17.89 0 0 1 18 8"/><path d="M6.26 6.26A5.86 5.86 0 0 0 6 8c0 7-3 9-3 9h14"/><path d="M18 8a6 6 0 0 0-9.33-5"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+        </button>
         <button id="pipFocusBtn" class="act" type="button" title="Return to main screen" aria-label="Return to main screen">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
         </button>
@@ -12614,14 +12636,18 @@
       };
       setTimeout(() => doc.addEventListener('click', closePipMenu), 0);
     });
+    const pipQuietBtnEl = pipWin.document.getElementById('pipQuietBtn');
+    if (pipQuietBtnEl) {
+      pipQuietBtnEl.addEventListener('click', () => toggleQuietMode());
+    }
     pipWin.document.getElementById('pipMicBtn').addEventListener('click', () => {
       if (state.noelState !== 'idle') {
         resetNoelSession();
       } else {
-        if (!state.micMode && el.micModeBtn) {
+        if (!state.quietMode && !state.micMode && el.micModeBtn) {
           el.micModeBtn.click();
         }
-        enterNoelActiveListening('initial', true);
+        enterNoelActiveListening('initial', !state.quietMode);
       }
       if (el.focusTimelineLabels) {
         const nowMsLive = Date.now();
@@ -12983,6 +13009,17 @@
       micBtn.removeAttribute('title');
       micBtn.setAttribute('aria-label', isListening ? 'Listening' : 'Wake Jerry');
       micBtn.className = `act ${isListening ? 'mic-on' : ''}`;
+    }
+    const quietBtn = doc.getElementById('pipQuietBtn');
+    if (quietBtn) {
+      const qOn = Boolean(state.quietMode);
+      quietBtn.title = qOn ? 'Quiet mode ON (announcements only)' : 'Quiet mode OFF (click to silence all except announcements)';
+      quietBtn.setAttribute('aria-label', quietBtn.title);
+      quietBtn.setAttribute('aria-pressed', String(qOn));
+      quietBtn.className = `act ${qOn ? 'mic-on' : ''}`;
+      quietBtn.style.borderColor = qOn ? '#d97706' : '';
+      quietBtn.style.color = qOn ? '#d97706' : '';
+      quietBtn.style.background = qOn ? '#fffbeb' : '';
     }
   }
 
@@ -13736,6 +13773,55 @@
     if (el.micModeLabel) {
       el.micModeLabel.textContent = state.micMode ? 'Mic: ON' : 'Mic: OFF';
     }
+  }
+
+  function updateQuietModeUI() {
+    const btn = document.getElementById('quietModeBtn');
+    const lbl = document.getElementById('quietModeLabel');
+    const qOn = Boolean(state.quietMode);
+    if (btn) {
+      btn.classList.toggle('active', qOn);
+      btn.setAttribute('aria-pressed', String(qOn));
+      btn.style.background = qOn ? '#fef3c7' : '';
+      btn.style.color = qOn ? '#b45309' : '';
+      btn.style.borderColor = qOn ? '#f59e0b' : '';
+    }
+    if (lbl) {
+      lbl.textContent = qOn ? 'Quiet: ON' : 'Quiet: OFF';
+    }
+  }
+
+  function toggleQuietMode() {
+    state.quietMode = !state.quietMode;
+    try { localStorage.setItem('focuskeep_quiet_mode', state.quietMode ? '1' : '0'); } catch (_) { }
+    if (state.quietMode) {
+      state._micWasOnBeforeQuiet = Boolean(state.micMode);
+      state._voiceWasOnBeforeQuiet = Boolean(state.voiceMode);
+      if (state.micMode) {
+        state.micMode = false;
+        if (typeof updateMicModeUI === 'function') updateMicModeUI();
+      }
+      if (state.voiceMode) {
+        state.voiceMode = false;
+        if (typeof updateVoiceModeUI === 'function') updateVoiceModeUI();
+      }
+      if (typeof resetNoelSession === 'function') resetNoelSession();
+      if (typeof stopVadMonitor === 'function') stopVadMonitor();
+      showToast('Quiet mode ON — only scheduled announcements will speak.', '🔕');
+    } else {
+      if (state._micWasOnBeforeQuiet) {
+        state.micMode = true;
+        if (typeof updateMicModeUI === 'function') updateMicModeUI();
+        if (state.view === 'focus' && typeof startVadMonitor === 'function') startVadMonitor();
+      }
+      if (state._voiceWasOnBeforeQuiet) {
+        state.voiceMode = true;
+        if (typeof updateVoiceModeUI === 'function') updateVoiceModeUI();
+      }
+      showToast('Quiet mode OFF — all alerts and wake word restored.', '🔔');
+    }
+    updateQuietModeUI();
+    syncPipMiniTimer();
   }
 
   function updateFocusMusicUI() {
