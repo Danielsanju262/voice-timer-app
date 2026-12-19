@@ -7426,7 +7426,8 @@
               : it.allocatedMs;
             endMs = Math.max(nowMs, startMs + segShareMs);
           } else {
-            endMs = Math.max(nowMs, startMs + it.allocatedMs);
+            const hasMoreFlex = sched.items.slice(idx + 1).some((jt) => !jt.isParallel && jt.dueMs === null && jt.isFlexible);
+            endMs = !hasMoreFlex ? Math.max(nowMs, nowMs + it.allocatedMs) : Math.max(nowMs, startMs + it.allocatedMs);
           }
           dur = Math.max(0, endMs - startMs);
         } else {
