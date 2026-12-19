@@ -10987,14 +10987,24 @@
     el.step1Breadcrumb.addEventListener('click', () => setView('step1'));
 
     // Voice mode toggle (spoken announcements ON/OFF)
-    if (el.annIncClockTime) {
-      el.annIncClockTime.checked = Boolean(state.announceItems && state.announceItems.clockTime);
-      el.annIncClockTime.addEventListener('change', () => {
-        state.announceItems = { ...(state.announceItems || {}), clockTime: el.annIncClockTime.checked };
+    const announceCheckboxMap = [
+      ['annIncRemaining', 'remaining'],
+      ['annIncElapsed', 'elapsed'],
+      ['annIncCurrentTask', 'currentTask'],
+      ['annIncTaskCount', 'taskCount'],
+      ['annIncDeadline', 'nextDeadline'],
+      ['annIncClockTime', 'clockTime'],
+    ];
+    announceCheckboxMap.forEach(([elKey, itemKey]) => {
+      const cb = el[elKey];
+      if (!cb) return;
+      cb.checked = Boolean(state.announceItems && state.announceItems[itemKey]);
+      cb.addEventListener('change', () => {
+        state.announceItems = { ...(state.announceItems || {}), [itemKey]: cb.checked };
         saveSettings();
         prefetchUpcomingFocusAnnouncements();
       });
-    }
+    });
 
     const quietModeBtnEl = document.getElementById('quietModeBtn');
     if (quietModeBtnEl) {
