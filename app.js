@@ -7339,7 +7339,8 @@
     let expandedFirstOpen = false;
     let upcomingCursorMs = Math.max(sessionStartMs, lastDoneEndMs);
     const enclosingGateDueByIdx = new Array(sched.items.length).fill(null);
-    let nextGateDue = null;
+    const overallDeadlineMs = state.pinnedEndEpochMs || (sessionStartMs + Math.max(0, state.totalMs || 0));
+    let nextGateDue = overallDeadlineMs > 0 ? overallDeadlineMs : null;
     for (let i = sched.items.length - 1; i >= 0; i--) {
       if (sched.items[i].dueMs !== null) nextGateDue = sched.items[i].dueMs;
       enclosingGateDueByIdx[i] = nextGateDue;
