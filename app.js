@@ -7348,10 +7348,8 @@
 
     sched.items.forEach((it, idx) => {
       // Clock-only milestone (has Finish By deadline, no Side Time estimate) -> vertical 🚩 line only, no box!
+      // Keep upcomingCursorMs where the previous task ended so no empty gap appears before the milestone line.
       if (it.dueMs !== null && !it.task.estMinutes) {
-        if (it.dueMs > upcomingCursorMs) {
-          upcomingCursorMs = it.dueMs;
-        }
         return;
       }
       const isActiveTask = !expandedFirstOpen && !it.isParallel;
