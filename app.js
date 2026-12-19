@@ -9925,7 +9925,7 @@
     // If a milestone (Halfway or Final Minute) and a scheduled interval fall within +-5s,
     // merge them into ONE crisp, exact-to-the-second announcement (zero double-speak, zero 10s lag!).
     const intervalDueNow =
-      elapsedMs >= state.nextTimeAnnounceMs - 50 && state.nextTimeAnnounceMs < state.totalMs - 1000;
+      elapsedMs >= state.nextTimeAnnounceMs - 750 && state.nextTimeAnnounceMs < state.totalMs - 1000;
     const intervalWithin5s =
       state.nextTimeAnnounceMs < state.totalMs - 1000 &&
       Math.abs(state.nextTimeAnnounceMs - elapsedMs) <= 5000;
