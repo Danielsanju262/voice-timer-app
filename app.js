@@ -7348,8 +7348,10 @@
 
     sched.items.forEach((it, idx) => {
       // Clock-only milestone (has Finish By deadline, no Side Time estimate) -> vertical 🚩 line only, no box!
-      // Keep upcomingCursorMs where the previous task ended so no empty gap appears before the milestone line.
       if (it.dueMs !== null && !it.task.estMinutes) {
+        if (it.dueMs > upcomingCursorMs) {
+          upcomingCursorMs = it.dueMs;
+        }
         return;
       }
       const isActiveTask = !expandedFirstOpen && !it.isParallel;
@@ -7379,7 +7381,28 @@
           endMs = Math.max(nowMs, startMs + dur);
         }
         if (it.isFlexible) {
-          endMs = Math.max(nowMs, startMs + it.allocatedMs);
+          const activeGateDueMs = enclosingGateDueByIdx[idx];
+          if (activeGateDueMs !== null && overallDeadlineMs > 0 && activeGateDueMs < overallDeadlineMs && startMs < activeGateDueMs) {
+            let remFlexInGate = 0;
+            let remFixedInGate = 0;
+            for (let j = idx; j < sched.items.length; j++) {
+              const jt = sched.items[j];
+              if (jt.dueMs !== null) {
+                if (!jt.isParallel && jt.task.estMinutes) remFixedInGate += Math.max(0, jt.allocatedMs || 0);
+                break;
+              }
+              if (!jt.isParallel) {
+                if (jt.isFlexible) remFlexInGate++;
+                else remFixedInGate += Math.max(0, jt.allocatedMs || 0);
+              }
+            }
+            const segShareMs = remFlexInGate > 0
+              ? Math.max(0, Math.floor((activeGateDueMs - startMs - remFixedInGate) / remFlexInGate))
+              : it.allocatedMs;
+            endMs = Math.max(nowMs, startMs + segShareMs);
+          } else {
+            endMs = Math.max(nowMs, startMs + it.allocatedMs);
+          }
           dur = Math.max(0, endMs - startMs);
         } else {
           dur = Math.max(60000, endMs - startMs);
