@@ -6738,3 +6738,37 @@ button:disabled,
 .popover-wide:not(#liveTasksPopover) {
   width: 460px;
 }
+
+/* Custom sleek UI scrollbars everywhere (replace native OS scrollbars & arrows) */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(100, 116, 139, 0.35) transparent;
+}
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.35);
+  border-radius: 999px;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.55);
+}
+*::-webkit-scrollbar-button {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+/* Give Jerry Voice Settings enough width so nothing gets cut off */
+#voiceSettingsPopover {
+  width: 440px !important;
+  max-width: calc(100vw - 24px) !important;
+}
+#voiceSettingsPopover .popover-body {
+  padding-right: 4px;
+}
