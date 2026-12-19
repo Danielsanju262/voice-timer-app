@@ -607,7 +607,7 @@
       .toLowerCase()
       .replace(/[^a-z0-9\s]/g, ' ')
       .replace(/\b(\d{1,2}):00(\s*(?:AM|PM))?(?![:\d])/gi, (_, h, ap) => `${Number(h)}${ap || ''}`)
-      .replace(/\b(\d{1,2}):0([1-9])(\s*(?:AM|PM))?(?![:\d])/gi, (_, h, m, ap) => `${Number(h)}-${m}${ap || ''}`)
+      .replace(/\b(\d{1,2}):(\d{2})(\s*(?:AM|PM))?(?![:\d])/gi, (_, h, m, ap) => `${Number(h)}-${Number(m)}${ap || ''}`)
       .replace(/\s+/g, ' ')
       .trim();
   }
@@ -1748,7 +1748,7 @@
         return `${sn} ${sn === 1 ? 'second' : 'seconds'}`;
       })
       .replace(/\b(\d{1,2}):00(\s*(?:AM|PM))?(?![:\d])/gi, (_, h, ap) => `${Number(h)}${ap || ''}`)
-      .replace(/\b(\d{1,2}):0([1-9])(\s*(?:AM|PM))?(?![:\d])/gi, (_, h, m, ap) => `${Number(h)}-${m}${ap || ''}`)
+      .replace(/\b(\d{1,2}):(\d{2})(\s*(?:AM|PM))?(?![:\d])/gi, (_, h, m, ap) => `${Number(h)}-${Number(m)}${ap || ''}`)
       .replace(/\s+/g, ' ')
       .trim();
   }
