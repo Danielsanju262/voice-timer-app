@@ -6638,9 +6638,20 @@ button:disabled,
 
 /* Manual vertical scroll & drag-to-resize handle for timeline */
 .hcal-scroll-viewport {
+  display: flex;
+  flex-direction: column;
   overflow-x: auto !important;
   overflow-y: auto !important;
   overscroll-behavior: contain;
+}
+.hcal-scroll-inner {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+  min-height: 100%;
+}
+.hcal-body {
+  flex: 1 0 auto;
 }
 .hcal-resize-handle {
   display: flex;
